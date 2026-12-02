@@ -14,26 +14,47 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Minus,
   Package,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Star,
+  Tag,
   Trash2,
   UserRound,
   X,
   Zap,
 } from 'lucide-react';
 
+const PROMO_CODES: Record<string, { discount: number; label: string }> = {
+  SAVE10: { discount: 0.1, label: '10% off your order' },
+  WELCOME15: { discount: 0.15, label: '15% off your first order' },
+  NEXA20: { discount: 0.2, label: '20% off — flash deal' },
+};
+
+const TAX_RATE = 0.08;
+const FREE_SHIPPING_THRESHOLD = 100;
+const SHIPPING_FEE = 9.99;
+
+function orderTotals(subtotal: number, promoDiscount: number) {
+  const discountAmount = subtotal * promoDiscount;
+  const afterDiscount = subtotal - discountAmount;
+  const shipping = subtotal === 0 || afterDiscount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
+  const tax = afterDiscount * TAX_RATE;
+  return { discountAmount, shipping, tax, total: afterDiscount + shipping + tax };
+}
+
 const seedProducts: Product[] = [
-  { id: 1, name: 'iPhone 15 Pro Max', category: 'Smartphones', price: 999, originalPrice: 1199, rating: 4.9, reviews: 128, image: 'https://images.pexels.com/photos/13844013/pexels-photo-13844013.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Hot Deal', stock: 50 },
-  { id: 2, name: 'Dell XPS 13 Plus', category: 'Laptops', price: 1099, originalPrice: 1299, rating: 4.8, reviews: 86, image: 'https://images.pexels.com/photos/129205/pexels-photo-129205.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: '20% Off', stock: 50 },
-  { id: 3, name: 'Sony WH-1000XM5', category: 'Audio', price: 299, originalPrice: 399, rating: 4.9, reviews: 214, image: 'https://images.pexels.com/photos/14935011/pexels-photo-14935011.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Best Seller', stock: 50 },
-  { id: 4, name: 'Samsung Galaxy Watch 6', category: 'Smartwatches', price: 249, originalPrice: 329, rating: 4.7, reviews: 74, image: 'https://images.pexels.com/photos/12564670/pexels-photo-12564670.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'New', stock: 50 },
-  { id: 5, name: 'AirPods Pro 2nd Gen', category: 'Audio', price: 189, originalPrice: 249, rating: 4.8, reviews: 165, image: 'https://images.pexels.com/photos/33298190/pexels-photo-33298190.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: '15% Off', stock: 50 },
-  { id: 6, name: 'Canon EOS R50', category: 'Cameras', price: 549, originalPrice: 699, rating: 4.6, reviews: 42, image: 'https://images.pexels.com/photos/38555191/pexels-photo-38555191.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Limited', stock: 50 },
+  { id: 1, name: 'iPhone 15 Pro Max', category: 'Smartphones', price: 999, originalPrice: 1199, rating: 4.9, reviews: 128, image: 'https://images.pexels.com/photos/13844013/pexels-photo-13844013.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Hot Deal', stock: 12, description: 'A17 Pro chip, 48MP camera with 5x telephoto zoom, 6.7-inch Super Retina XDR display, and titanium build.' },
+  { id: 2, name: 'Dell XPS 13 Plus', category: 'Laptops', price: 1099, originalPrice: 1299, rating: 4.8, reviews: 86, image: 'https://images.pexels.com/photos/129205/pexels-photo-129205.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: '20% Off', stock: 8, description: '13.4-inch edge-to-edge display, 12th Gen Intel Core, zero-lattice keyboard, and quad speakers.' },
+  { id: 3, name: 'Sony WH-1000XM5', category: 'Audio', price: 299, originalPrice: 399, rating: 4.9, reviews: 214, image: 'https://images.pexels.com/photos/14935011/pexels-photo-14935011.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Best Seller', stock: 25, description: 'Industry-leading noise cancellation, 30-hour battery life, and Hi-Res audio with 8-microphone array.' },
+  { id: 4, name: 'Samsung Galaxy Watch 6', category: 'Smartwatches', price: 249, originalPrice: 329, rating: 4.7, reviews: 74, image: 'https://images.pexels.com/photos/12564670/pexels-photo-12564670.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'New', stock: 4, description: 'Always-on AMOLED display, sleep coaching, body composition analysis, and seamless Android integration.' },
+  { id: 5, name: 'AirPods Pro 2nd Gen', category: 'Audio', price: 189, originalPrice: 249, rating: 4.8, reviews: 165, image: 'https://images.pexels.com/photos/33298190/pexels-photo-33298190.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: '15% Off', stock: 30, description: 'H2 chip with 2x more Active Noise Cancellation, Adaptive Transparency, and Personalized Spatial Audio.' },
+  { id: 6, name: 'Canon EOS R50', category: 'Cameras', price: 549, originalPrice: 699, rating: 4.6, reviews: 42, image: 'https://images.pexels.com/photos/38555191/pexels-photo-38555191.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', badge: 'Limited', stock: 3, description: '24.2MP APS-C sensor, Dual Pixel CMOS AF II, 4K video, and guided UI for creators stepping up.' },
 ];
 
 function StarRating({ value, onChange, size = 'h-4 w-4' }: { value: number; onChange?: (v: number) => void; size?: string }) {
@@ -54,7 +75,7 @@ function StarRating({ value, onChange, size = 'h-4 w-4' }: { value: number; onCh
   );
 }
 
-function ProductCard({ product, onAdd, onBuyNow, onView }: { product: Product; onAdd: (product: Product) => void; onBuyNow: (product: Product) => void; onView: (id: number) => void }) {
+function ProductCard({ product, onAdd, onBuyNow, onToggleWishlist, inWishlist, onView }: { product: Product; onAdd: (product: Product) => void; onBuyNow: (product: Product) => void; onToggleWishlist: (product: Product) => void; inWishlist: boolean; onView: (id: number) => void }) {
   const outOfStock = product.stock !== undefined && product.stock <= 0;
   const lowStock = product.stock !== undefined && product.stock > 0 && product.stock <= 5;
   return (
@@ -62,7 +83,13 @@ function ProductCard({ product, onAdd, onBuyNow, onView }: { product: Product; o
       <div className="relative flex h-52 items-center justify-center overflow-hidden rounded-2xl bg-[#f3f5fb]">
         {product.badge && <span className="absolute left-3 top-3 z-10 rounded-md bg-[#ef2d48] px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white">{product.badge}</span>}
         {outOfStock && <span className="absolute right-3 top-3 z-10 rounded-md bg-slate-800 px-2 py-1 text-[10px] font-bold uppercase text-white">Out of stock</span>}
-        {!outOfStock && <button aria-label={`Save ${product.name}`} className="absolute right-3 top-3 z-10 rounded-full bg-white/90 p-2 text-slate-400 shadow-sm hover:text-[#4338ca]"><Heart className="h-4 w-4" /></button>}
+        <button
+          aria-label={inWishlist ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+          onClick={() => onToggleWishlist(product)}
+          className={`absolute right-3 top-3 z-10 rounded-full p-2 shadow-sm transition ${inWishlist ? 'bg-[#ef2d48] text-white' : 'bg-white/90 text-slate-400 hover:text-[#ef2d48]'}`}
+        >
+          <Heart className={`h-4 w-4 ${inWishlist ? 'fill-white' : ''}`} />
+        </button>
         <img src={product.image} alt={product.name} onClick={() => onView(product.id)} className="h-full w-full cursor-pointer object-cover mix-blend-multiply transition duration-500 group-hover:scale-105" />
       </div>
       <div className="space-y-2.5 px-1 pt-4">
@@ -73,7 +100,9 @@ function ProductCard({ product, onAdd, onBuyNow, onView }: { product: Product; o
           <span className="font-semibold text-slate-700">{product.rating}</span>
           <span className="text-slate-400">({product.reviews})</span>
         </div>
-        {lowStock && <p className="text-[10px] font-bold text-orange-500">Only {product.stock} left!</p>}
+        {product.stock !== undefined && product.stock > 0 && product.stock <= 5 && <p className="text-[10px] font-bold text-orange-500">Only {product.stock} left!</p>}
+        {product.stock === 0 && <p className="text-[10px] font-bold text-red-500">Out of stock</p>}
+        {product.stock !== undefined && product.stock > 5 && <p className="text-[10px] font-bold text-emerald-600">{product.stock} in stock</p>}
         <div className="flex items-center gap-2 pt-1">
           <div className="min-w-0">
             <span className="text-base font-extrabold text-slate-900">{currency(product.price)}</span>
@@ -101,7 +130,7 @@ function ProductCard({ product, onAdd, onBuyNow, onView }: { product: Product; o
   );
 }
 
-function Header({ user, cartCount, search, setSearch, onView, onCart }: { user: User | null; cartCount: number; search: string; setSearch: (value: string) => void; onView: (view: View) => void; onCart: () => void }) {
+function Header({ user, cartCount, wishlistCount, search, setSearch, onView, onCart, onWishlist }: { user: User | null; cartCount: number; wishlistCount: number; search: string; setSearch: (value: string) => void; onView: (view: View) => void; onCart: () => void; onWishlist: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -135,6 +164,10 @@ function Header({ user, cartCount, search, setSearch, onView, onCart }: { user: 
               )}
               {user?.role === 'admin' && <button onClick={() => onView('admin')} className="hidden rounded-lg p-2 hover:bg-slate-100 sm:block" aria-label="Admin dashboard"><LayoutDashboard className="h-[18px] w-[18px]" /></button>}
               {user && user.role === 'customer' && <button onClick={() => onView('orders')} className="hidden rounded-lg p-2 hover:bg-slate-100 sm:block" aria-label="Order history"><Clock className="h-[18px] w-[18px]" /></button>}
+              <button onClick={onWishlist} className="relative rounded-lg p-2 hover:bg-slate-100" aria-label="Wishlist">
+                <Heart className="h-[19px] w-[19px]" />
+                {wishlistCount > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ef2d48] px-1 text-[9px] font-bold text-white">{wishlistCount}</span>}
+              </button>
               <button onClick={onCart} className="relative rounded-lg p-2 hover:bg-slate-100" aria-label="Shopping cart">
                 <ShoppingCart className="h-[19px] w-[19px]" />
                 <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4438ca] px-1 text-[9px] font-bold text-white">{cartCount}</span>
@@ -220,8 +253,42 @@ function AuthPage({ mode, onMode, onLogin, onSignup, onAdminBypass, onBack }: {
   );
 }
 
-function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay }: { items: CartItem[]; onClose: () => void; onChange: (id: number, amount: number) => void; onCheckout: () => void; onDemoPay: () => void }) {
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode, onPromoChange }: {
+  items: CartItem[];
+  onClose: () => void;
+  onChange: (id: number, amount: number) => void;
+  onCheckout: () => void;
+  onDemoPay: () => void;
+  promoCode: string;
+  onPromoChange: (code: string) => void;
+}) {
+  const [promoInput, setPromoInput] = useState(promoCode);
+  const [promoMessage, setPromoMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const promo = promoCode ? PROMO_CODES[promoCode.trim().toUpperCase()] : undefined;
+  const totals = orderTotals(subtotal, promo?.discount ?? 0);
+  const discountLabel = promo ? `${Math.round(promo.discount * 100)}% off` : '';
+
+  const applyPromo = () => {
+    const normalized = promoInput.trim().toUpperCase();
+    if (!promoInput.trim()) {
+      setPromoMessage({ type: 'err', text: 'Enter a promo code first.' });
+      return;
+    }
+    if (PROMO_CODES[normalized]) {
+      onPromoChange(normalized);
+      setPromoMessage({ type: 'ok', text: `${normalized} applied — ${PROMO_CODES[normalized].label}!` });
+    } else {
+      setPromoMessage({ type: 'err', text: `"${normalized}" is not a valid code. Try SAVE10.` });
+    }
+  };
+
+  const removePromo = () => {
+    onPromoChange('');
+    setPromoInput('');
+    setPromoMessage(null);
+  };
+
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <aside className="cart-drawer" onMouseDown={(e) => e.stopPropagation()}>
@@ -237,18 +304,44 @@ function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay }: { items
                 <p className="truncate text-sm font-bold">{item.name}</p>
                 <p className="mt-1 text-sm font-black text-[#4438ca]">{currency(item.price)}</p>
                 <div className="mt-2 flex items-center gap-3 text-xs">
-                  <button onClick={() => onChange(item.id, -1)} className="h-6 w-6 rounded border border-slate-200">−</button>
-                  <span>{item.quantity}</span>
-                  <button onClick={() => onChange(item.id, 1)} className="h-6 w-6 rounded border border-slate-200">+</button>
+                  <button onClick={() => onChange(item.id, -1)} className="flex h-6 w-6 items-center justify-center rounded border border-slate-200" aria-label={`Decrease ${item.name} quantity`}><Minus className="h-3 w-3" /></button>
+                  <span className="w-5 text-center font-bold">{item.quantity}</span>
+                  <button onClick={() => onChange(item.id, 1)} className="flex h-6 w-6 items-center justify-center rounded border border-slate-200" aria-label={`Increase ${item.name} quantity`}><Plus className="h-3 w-3" /></button>
+                  <span className="ml-auto font-semibold text-slate-500">{currency(item.price * item.quantity)}</span>
                 </div>
               </div>
             </div>
           ))}
         </div>
         <div className="border-t border-slate-200 pt-5">
-          <div className="flex justify-between text-sm font-bold"><span>Subtotal</span><span>{currency(total)}</span></div>
-          <p className="mt-2 text-xs text-slate-400">Taxes and shipping calculated at checkout.</p>
-          <button disabled={!items.length} onClick={onCheckout} className="mt-5 w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Secure checkout <ArrowRight className="ml-1 inline h-4 w-4" /></button>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Tag className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={promoInput}
+                onChange={(e) => { setPromoInput(e.target.value); setPromoMessage(null); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(); } }}
+                placeholder="Promo code (try SAVE10)"
+                disabled={!items.length}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-semibold uppercase tracking-wide outline-none focus:border-indigo-400 focus:bg-white disabled:opacity-50"
+              />
+            </div>
+            <button onClick={promo ? removePromo : applyPromo} disabled={!items.length} className={`rounded-lg px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 ${promo ? 'bg-slate-700' : 'bg-slate-900 hover:bg-slate-800'}`}>
+              {promo ? 'Remove' : 'Apply'}
+            </button>
+          </div>
+          {promoMessage && <p className={`mt-2 text-[11px] font-semibold ${promoMessage.type === 'ok' ? 'text-emerald-600' : 'text-[#ef2d48]'}`}>{promoMessage.text}</p>}
+          <div className="mt-4 space-y-1.5 text-sm">
+            <div className="flex justify-between font-bold"><span>Subtotal</span><span>{currency(subtotal)}</span></div>
+            {promo && <div className="flex justify-between text-xs font-semibold text-emerald-600"><span>{discountLabel} ({promoCode})</span><span>−{currency(totals.discountAmount)}</span></div>}
+            <div className="flex justify-between text-xs text-slate-500"><span>Shipping</span><span>{totals.shipping === 0 ? 'FREE' : currency(totals.shipping)}</span></div>
+            <div className="flex justify-between text-xs text-slate-500"><span>Estimated tax (8%)</span><span>{currency(totals.tax)}</span></div>
+            <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-black"><span>Total</span><span>{currency(totals.total)}</span></div>
+          </div>
+          {subtotal > 0 && subtotal < FREE_SHIPPING_THRESHOLD && (
+            <p className="mt-2 text-[11px] font-semibold text-[#4438ca]">Add {currency(FREE_SHIPPING_THRESHOLD - totals.discountAmount)} more for free shipping.</p>
+          )}
+          <button disabled={!items.length} onClick={onCheckout} className="mt-4 w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Secure checkout <ArrowRight className="ml-1 inline h-4 w-4" /></button>
           <button disabled={!items.length} onClick={onDemoPay} className="mt-2 w-full rounded-lg border border-slate-200 py-2.5 text-xs font-bold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Try the demo payment form</button>
         </div>
       </aside>
@@ -332,7 +425,7 @@ function CheckoutModal({ items, user, onClose, onStripeCheckout, onDemoCheckout,
   );
 }
 
-function ProductDetail({ product, user, onAdd, onBuyNow, onBack }: { product: Product; user: User | null; onAdd: (product: Product) => void; onBuyNow: (product: Product) => void; onBack: () => void }) {
+function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onBuyNow, onBack }: { product: Product; user: User | null; inWishlist: boolean; onToggleWishlist: (product: Product) => void; onAdd: (product: Product, quantity: number) => void; onBuyNow: (product: Product, quantity: number) => void; onBack: () => void }) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [myRating, setMyRating] = useState(5);
@@ -340,6 +433,7 @@ function ProductDetail({ product, user, onAdd, onBuyNow, onBack }: { product: Pr
   const [submitting, setSubmitting] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [quantity, setQuantity] = useState(1);
 
   const loadReviews = useCallback(async () => {
     const { data, error } = await supabase.rpc('get_product_reviews', { p_product_id: product.id });

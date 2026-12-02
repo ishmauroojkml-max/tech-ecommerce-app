@@ -9,6 +9,7 @@ export type Product = {
   image: string;
   badge?: string;
   stock?: number;
+  description?: string;
 };
 
 export type CartItem = Product & { quantity: number };
