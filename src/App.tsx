@@ -636,7 +636,7 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
     <main id="top" className="mx-auto max-w-7xl space-y-10 px-4 py-7 sm:px-6 lg:px-8">
       <section className="hero-banner relative overflow-hidden rounded-2xl bg-[#080817] px-7 py-10 text-white sm:px-14 sm:py-14">
         <div className="relative z-10 max-w-sm">
-          <span className="mb-4 inline-flex rounded-full bg-indigo-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">New collection 2025</span>
+          <span className="mb-4 inline-flex rounded-full bg-indigo-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">New collection 2026</span>
           <h1 className="text-4xl font-black leading-[1.04] tracking-tight sm:text-5xl">Future<br /><span className="text-indigo-300">Technology</span><br />Today.</h1>
           <p className="mt-4 max-w-xs text-xs leading-5 text-slate-300">Explore the latest smart devices and innovations designed for your everyday.</p>
           <button onClick={() => document.getElementById('store')?.scrollIntoView({ behavior: 'smooth' })} className="mt-7 rounded-lg bg-[#5146e5] px-5 py-3 text-xs font-bold text-white hover:bg-indigo-400">Shop Now <ArrowRight className="ml-2 inline h-3.5 w-3.5" /></button>
@@ -933,7 +933,7 @@ export default function App() {
           <div><h4 className="text-xs font-bold">About NexaTech</h4><p className="mt-4 text-xs leading-7 text-slate-400">Our story<br />Careers<br />Contact us</p></div>
           <div><h4 className="text-xs font-bold">Stay in the loop</h4><p className="mt-4 text-xs text-slate-400">Get new product news and exclusive offers.</p><div className="mt-3 flex rounded-lg bg-white/10 p-1"><input className="min-w-0 flex-1 bg-transparent px-2 text-xs outline-none" placeholder="Your email" /><button className="rounded bg-[#4438ca] p-2"><Bell className="h-3.5 w-3.5" /></button></div></div>
         </div>
-        <div className="border-t border-white/10 py-4 text-center text-[10px] text-slate-500">© 2025 NexaTech. All rights reserved.</div>
+        <div className="border-t border-white/10 py-4 text-center text-[10px] text-slate-500">© 2026 NexaTech. All rights reserved.</div>
       </footer>
       {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') setCheckoutOpen(true); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} />}                         
     </div>
