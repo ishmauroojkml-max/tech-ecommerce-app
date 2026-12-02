@@ -464,13 +464,30 @@ function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onB
   };
 
   const outOfStock = product.stock !== undefined && product.stock <= 0;
+  const maxQty = product.stock ?? 10;
+
+  const specRows = [
+    ['Category', product.category],
+    ['Rating', `${product.rating} out of 5 (${product.reviews} reviews)`],
+    ['Availability', outOfStock ? 'Out of stock' : product.stock !== undefined && product.stock <= 5 ? `Low stock — ${product.stock} left` : 'In stock'],
+    ['Warranty', '1-year manufacturer warranty'],
+    ['Shipping', 'Free over $100 · 2-4 business days'],
+    ['Returns', '30-day hassle-free returns'],
+  ];
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
       <button onClick={onBack} className="mb-6 flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> Back to store</button>
       <div className="grid gap-8 md:grid-cols-2">
-        <div className="flex items-center justify-center rounded-2xl bg-[#f3f5fb]">
+        <div className="relative flex items-center justify-center rounded-2xl bg-[#f3f5fb]">
           <img src={product.image} alt={product.name} className="h-full w-full rounded-2xl object-cover mix-blend-multiply" />
+          <button
+            aria-label={inWishlist ? 'Remove from wishlist' : 'Save to wishlist'}
+            onClick={() => onToggleWishlist(product)}
+            className={`absolute right-4 top-4 rounded-full p-2.5 shadow-sm transition ${inWishlist ? 'bg-[#ef2d48] text-white' : 'bg-white/90 text-slate-400 hover:text-[#ef2d48]'}`}
+          >
+            <Heart className={`h-5 w-5 ${inWishlist ? 'fill-white' : ''}`} />
+          </button>
         </div>
         <div className="space-y-4">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{product.category}</p>
@@ -485,26 +502,48 @@ function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onB
             <span className="text-lg text-slate-400 line-through">{currency(product.originalPrice)}</span>
             {product.badge && <span className="rounded-md bg-[#ef2d48] px-2 py-1 text-[10px] font-bold uppercase text-white">{product.badge}</span>}
           </div>
+          {product.description && <p className="text-sm leading-6 text-slate-600">{product.description}</p>}
           {product.stock !== undefined && (
             <p className={`text-sm font-semibold ${outOfStock ? 'text-red-600' : product.stock <= 5 ? 'text-orange-500' : 'text-emerald-600'}`}>
-              {outOfStock ? 'Out of stock' : product.stock <= 5 ? `Only ${product.stock} left in stock!` : `${product.stock} in stock`}
+              {outOfStock ? 'Out of stock' : product.stock <= 5 ? `Low stock — only ${product.stock} left!` : `${product.stock} in stock`}
             </p>
+          )}
+          {!outOfStock && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Qty</span>
+              <div className="flex items-center rounded-lg border border-slate-200">
+                <button onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="flex h-9 w-9 items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-40" disabled={quantity <= 1} aria-label="Decrease quantity"><Minus className="h-4 w-4" /></button>
+                <span className="w-10 text-center text-sm font-black">{quantity}</span>
+                <button onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))} className="flex h-9 w-9 items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-40" disabled={quantity >= maxQty} aria-label="Increase quantity"><Plus className="h-4 w-4" /></button>
+              </div>
+            </div>
           )}
           <div className="flex gap-3">
             <button
-              onClick={() => onAdd(product)}
+              onClick={() => onAdd(product, quantity)}
               disabled={outOfStock}
               className="flex-1 rounded-lg bg-[#4438ca] py-3.5 text-sm font-bold text-white hover:bg-[#3730a3] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {outOfStock ? 'Sold out' : 'Add to cart'}
             </button>
             <button
-              onClick={() => onBuyNow(product)}
+              onClick={() => onBuyNow(product, quantity)}
               disabled={outOfStock}
               className="flex-1 rounded-lg bg-slate-900 py-3.5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {outOfStock ? 'Sold out' : 'Buy Now'}
             </button>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <h2 className="text-sm font-black uppercase tracking-wide">Key specs</h2>
+            <dl className="mt-3 space-y-2">
+              {specRows.map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-4 text-xs">
+                  <dt className="font-semibold text-slate-400">{label}</dt>
+                  <dd className="text-right font-semibold text-slate-700">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
           <div className="border-t border-slate-200 pt-6">
             <h2 className="text-lg font-black">Reviews ({reviews.length})</h2>
@@ -710,7 +749,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onLogout,
   );
 }
 
-function Storefront({ products, search, setSearch, activeCategory, setActiveCategory, onAdd, onBuyNow, onView }: {
+function Storefront({ products, search, setSearch, activeCategory, setActiveCategory, onAdd, onBuyNow, onToggleWishlist, inWishlist, onView }: {
   products: Product[];
   search: string;
   setSearch: (value: string) => void;
@@ -718,13 +757,27 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
   setActiveCategory: (value: string) => void;
   onAdd: (product: Product) => void;
   onBuyNow: (product: Product) => void;
+  onToggleWishlist: (product: Product) => void;
+  inWishlist: (id: number) => boolean;
   onView: (id: number) => void;
 }) {
-  const filtered = useMemo(() =>
-    products.filter((p) =>
-      (p.name.toLowerCase().includes(search.toLowerCase()) || p.category.toLowerCase().includes(search.toLowerCase())) &&
-      (activeCategory === 'All' || p.category === activeCategory)
-    ), [products, search, activeCategory]);
+  const [maxPrice, setMaxPrice] = useState(1500);
+  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating'>('featured');
+
+  const priceCeiling = useMemo(() => Math.max(100, ...products.map((p) => p.price)), [products]);
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    const result = products.filter((p) =>
+      (p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)) &&
+      (activeCategory === 'All' || p.category === activeCategory) &&
+      p.price <= maxPrice
+    );
+    if (sortBy === 'price-asc') result.sort((a, b) => a.price - b.price);
+    else if (sortBy === 'price-desc') result.sort((a, b) => b.price - a.price);
+    else if (sortBy === 'rating') result.sort((a, b) => b.rating - a.rating);
+    return result;
+  }, [products, search, activeCategory, maxPrice, sortBy]);
 
   return (
     <main id="top" className="mx-auto max-w-7xl space-y-10 px-4 py-7 sm:px-6 lg:px-8">
@@ -754,13 +807,46 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
           <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#4438ca]">Handpicked for you</p><h2 className="mt-1 text-2xl font-black tracking-tight">Flash Deals</h2></div>
           <button className="text-xs font-bold text-slate-600">View all deals <ArrowRight className="ml-1 inline h-3.5 w-3.5" /></button>
         </div>
-        <div className="mb-5 flex items-center gap-2 text-xs font-bold text-slate-500">
+        <div className="mb-5 flex flex-wrap items-center gap-3 text-xs font-bold text-slate-500">
           <span className="rounded bg-[#ef2d48] px-2 py-1 text-[10px] text-white">ENDS IN</span>
           <span className="rounded bg-white px-2 py-1 shadow-sm">07</span><b>:</b><span className="rounded bg-white px-2 py-1 shadow-sm">45</span><b>:</b><span className="rounded bg-white px-2 py-1 shadow-sm">32</span>
-          {activeCategory !== 'All' && <button onClick={() => setActiveCategory('All')} className="ml-auto flex items-center gap-1 text-[#4438ca]">Clear filter <X className="h-3 w-3" /></button>}
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              <span className="whitespace-nowrap">Up to {currency(maxPrice)}</span>
+              <input
+                type="range"
+                min={100}
+                max={priceCeiling}
+                step={50}
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                className="h-1.5 w-28 cursor-pointer accent-[#4438ca]"
+                aria-label="Maximum price"
+              />
+            </label>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-400"
+              aria-label="Sort products"
+            >
+              <option value="featured">Featured</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="rating">Top Rated</option>
+            </select>
+            {(activeCategory !== 'All' || maxPrice < priceCeiling || search) && (
+              <button
+                onClick={() => { setActiveCategory('All'); setMaxPrice(priceCeiling); setSearch(''); setSortBy('featured'); }}
+                className="flex items-center gap-1 text-[#4438ca]"
+              >
+                Clear all <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} onBuyNow={onBuyNow} onView={onView} />)}
+          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} onBuyNow={onBuyNow} onToggleWishlist={onToggleWishlist} inWishlist={inWishlist(product.id)} onView={onView} />)}
         </div>
         {!filtered.length && <p className="rounded-xl bg-white p-8 text-center text-sm text-slate-500">No products match that search.</p>}
       </section>
@@ -772,6 +858,47 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
         </div>
       </section>
     </main>
+  );
+}
+
+function WishlistDrawer({ products, wishlistIds, onClose, onAdd, onRemove, onView }: {
+  products: Product[];
+  wishlistIds: number[];
+  onClose: () => void;
+  onAdd: (product: Product) => void;
+  onRemove: (product: Product) => void;
+  onView: (id: number) => void;
+}) {
+  const saved = products.filter((p) => wishlistIds.includes(p.id));
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <aside className="cart-drawer" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-200 pb-5">
+          <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Saved for later</p><h2 className="mt-1 text-xl font-black">Wishlist</h2></div>
+          <button onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Close wishlist"><X /></button>
+        </div>
+        <div className="flex-1 space-y-4 overflow-auto py-5">
+          {saved.length === 0 ? (
+            <div className="py-16 text-center">
+              <Heart className="mx-auto h-8 w-8 text-slate-300" />
+              <p className="mt-3 text-sm text-slate-500">Nothing saved yet.<br />Tap the heart on any product to save it here.</p>
+            </div>
+          ) : saved.map((product) => (
+            <div key={product.id} className="flex gap-3">
+              <img src={product.image} alt={product.name} onClick={() => onView(product.id)} className="h-16 w-16 cursor-pointer rounded-lg object-cover mix-blend-multiply" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{product.name}</p>
+                <p className="mt-1 text-sm font-black text-[#4438ca]">{currency(product.price)}</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <button onClick={() => onAdd(product)} disabled={product.stock !== undefined && product.stock <= 0} className="rounded-lg bg-[#4438ca] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3730a3] disabled:cursor-not-allowed disabled:opacity-40">Add to cart</button>
+                  <button onClick={() => onRemove(product)} className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-[#ef2d48]" aria-label={`Remove ${product.name} from wishlist`}><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -791,6 +918,9 @@ export default function App() {
   const [adminBypass, setAdminBypass] = useState(() => localStorage.getItem('nexa-admin-bypass') === '1');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [stripeReady] = useState(() => !!import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY);
+  const [wishlist, setWishlist] = useState<number[]>([]);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [promoCode, setPromoCode] = useState('');
 
   const cartSyncing = useRef(false);
 
@@ -821,11 +951,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product, quantity = 1) => {
     if (product.stock !== undefined && product.stock <= 0) return;
     setCart((items) => {
       const found = items.find((item) => item.id === product.id);
-      return found ? items.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item) : [...items, { ...product, quantity: 1 }];
+      return found ? items.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + quantity } : item) : [...items, { ...product, quantity }];
     });
     setNotice(`${product.name} added to your cart`);
     window.setTimeout(() => setNotice(''), 2200);
@@ -833,11 +963,28 @@ export default function App() {
   const changeCart = (id: number, amount: number) =>
     setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + amount > 0 ? [{ ...item, quantity: item.quantity + amount }] : []) : [item]));
 
-  const buyNow = (product: Product) => {
+  const buyNow = (product: Product, quantity = 1) => {
     if (product.stock !== undefined && product.stock <= 0) return;
-    setCart([{ ...product, quantity: 1 }]);
+    setCart([{ ...product, quantity }]);
+    setPromoCode('');
     navigate('demo-pay');
   };
+
+  const toggleWishlist = (product: Product) => {
+    const has = wishlist.includes(product.id);
+    const next = has ? wishlist.filter((id) => id !== product.id) : [...wishlist, product.id];
+    setWishlist(next);
+    if (user && user.role === 'customer') {
+      if (has) void supabase.from('wishlist_items').delete().eq('product_id', product.id);
+      else void supabase.from('wishlist_items').insert({ product_id: product.id }).then(({ error }) => { if (error) console.error('[wishlist] insert error:', error.message); });
+    } else {
+      localStorage.setItem('nexa-wishlist', JSON.stringify(next));
+    }
+    setNotice(has ? `${product.name} removed from wishlist` : `${product.name} saved to wishlist`);
+    window.setTimeout(() => setNotice(''), 2200);
+  };
+
+  const inWishlist = (id: number) => wishlist.includes(id);
 
   const loadProfile = async (authUser: { id: string; email?: string; user_metadata?: { name?: string } }) => {
     const { data, error } = await supabase.from('profiles').select('id, display_name, role').eq('id', authUser.id).maybeSingle();
@@ -882,6 +1029,19 @@ export default function App() {
       if (error) { setDataError('We could not load your orders.'); return; }
       setOrders(((data || []) as Array<{ id: string; email: string; items: CartItem[]; total: number; created_at: string; status: string }>).map((o) => ({ id: o.id, email: o.email, items: o.items, total: Number(o.total), date: o.created_at, status: o.status })));
     });
+  }, [user]);
+
+  // Load wishlist: Supabase for signed-in customers, localStorage for guests.
+  useEffect(() => {
+    if (user && user.role === 'customer') {
+      void (async () => {
+        const { data, error } = await supabase.from('wishlist_items').select('product_id');
+        if (error) { console.error('[wishlist] load error:', error.message); return; }
+        setWishlist(((data || []) as { product_id: number }[]).map((row) => row.product_id));
+      })();
+    } else {
+      try { const saved = localStorage.getItem('nexa-wishlist'); if (saved) setWishlist(JSON.parse(saved) as number[]); } catch { setWishlist([]); }
+    }
   }, [user]);
 
   // Load the signed-in customer's saved cart and merge with any guest cart.
@@ -1009,17 +1169,21 @@ export default function App() {
   if (loading && view === 'store') return <div className="auth-shell"><div className="text-sm font-semibold text-slate-500">Loading NexaTech...</div></div>;
   if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
   if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onLogout={logout} onStore={() => navigate('store')} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
-  if (view === 'demo-pay') { const demoTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0) || 0; return <DemoPaymentForm total={demoTotal} onBack={() => navigate('store')} onComplete={async () => { setCart([]); if (user && user.role === 'customer') { const { error: clearError } = await supabase.from('cart_items').delete().eq('user_id', user.id); if (clearError) console.error('[cart] clear error after demo:', clearError.message); } }} />; }
-  if (view === 'product' && selectedProduct) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} /><ProductDetail product={selectedProduct} user={user} onAdd={addToCart} onBuyNow={buyNow} onBack={() => navigate('store')} /></div>;
-  if (view === 'account' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} /><AccountPage user={user} orders={orders} onView={navigate} onLogout={logout} /></div>;
-  if (view === 'orders' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} /><OrdersPage orders={orders} onBack={() => navigate('store')} /></div>;
+  if (view === 'demo-pay') {
+    const demoSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const promoDiscount = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode].discount : 0;
+    return <DemoPaymentForm total={orderTotals(demoSubtotal, promoDiscount).total} onBack={() => navigate('store')} onComplete={async () => { setCart([]); setPromoCode(''); if (user && user.role === 'customer') { const { error: clearError } = await supabase.from('cart_items').delete().eq('user_id', user.id); if (clearError) console.error('[cart] clear error after demo:', clearError.message); } }} />;
+  }
+  if (view === 'product' && selectedProduct) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><ProductDetail product={selectedProduct} user={user} inWishlist={inWishlist(selectedProduct.id)} onToggleWishlist={toggleWishlist} onAdd={addToCart} onBuyNow={buyNow} onBack={() => navigate('store')} /></div>;
+  if (view === 'account' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><AccountPage user={user} orders={orders} onView={navigate} onLogout={logout} /></div>;
+  if (view === 'orders' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><OrdersPage orders={orders} onBack={() => navigate('store')} /></div>;
 
   return (
     <div className="min-h-screen bg-[#f8f9fc] text-slate-900">
       {dataError && <div className="border-b border-red-100 bg-red-50 px-4 py-3 text-center text-xs font-semibold text-red-700">{dataError}</div>}
       {notice && <div className="toast"><ShoppingCart className="h-4 w-4" /> {notice}</div>}
-      <Header user={user} cartCount={cart.reduce((sum, item) => sum + item.quantity, 0)} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} />
-      <Storefront products={products} search={search} setSearch={setSearch} activeCategory={activeCategory} setActiveCategory={setActiveCategory} onAdd={addToCart} onBuyNow={buyNow} onView={(id) => { setSelectedProductId(id); navigate('product'); }} />
+      <Header user={user} cartCount={cart.reduce((sum, item) => sum + item.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} />
+      <Storefront products={products} search={search} setSearch={setSearch} activeCategory={activeCategory} setActiveCategory={setActiveCategory} onAdd={addToCart} onBuyNow={buyNow} onToggleWishlist={toggleWishlist} inWishlist={inWishlist} onView={(id) => { setSelectedProductId(id); navigate('product'); }} />
       <footer className="mt-12 bg-[#111827] text-white">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-4 lg:px-8">
           <div><div className="flex items-center gap-2 text-lg font-black"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#4438ca]"><Zap className="h-4 w-4 fill-white" /></span>NEXA<span className="text-indigo-300">TECH</span></div><p className="mt-4 max-w-xs text-xs leading-5 text-slate-400">Powering your world with the latest technology and thoughtful design.</p></div>
