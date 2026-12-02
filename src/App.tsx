@@ -1193,7 +1193,9 @@ export default function App() {
         </div>
         <div className="border-t border-white/10 py-4 text-center text-[10px] text-slate-500">© 2026 NexaTech. All rights reserved.</div>
       </footer>
-      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') setCheckoutOpen(true); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} />}                         
+      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') setCheckoutOpen(true); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} promoCode={promoCode} onPromoChange={setPromoCode} />}
+      {wishlistOpen && <WishlistDrawer products={products} wishlistIds={wishlist} onClose={() => setWishlistOpen(false)} onAdd={(product) => { addToCart(product); setWishlistOpen(false); setCartOpen(true); }} onRemove={toggleWishlist} onView={(id) => { setWishlistOpen(false); setSelectedProductId(id); navigate('product'); }} />}
+      {checkoutOpen && user && <CheckoutModal items={cart} user={user} onClose={() => setCheckoutOpen(false)} onStripeCheckout={startStripeCheckout} onDemoCheckout={completeOrder} stripeReady={stripeReady} />}
     </div>
   );
 }
