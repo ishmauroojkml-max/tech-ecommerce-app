@@ -350,81 +350,6 @@ function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode
   );
 }
 
-function CheckoutModal({ items, user, onClose, onStripeCheckout, onDemoCheckout, stripeReady }: {
-  items: CartItem[];
-  user: User;
-  onClose: () => void;
-  onStripeCheckout: () => Promise<void>;
-  onDemoCheckout: (items: CartItem[]) => Promise<string>;
-  stripeReady: boolean;
-}) {
-  const [processing, setProcessing] = useState(false);
-  const [done, setDone] = useState(false);
-  const [orderId, setOrderId] = useState('');
-  const [error, setError] = useState('');
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  const handleStripe = async () => {
-    setError(''); setProcessing(true);
-    try { await onStripeCheckout(); } catch (err) {
-      const message = err instanceof Error ? err.message : 'Checkout failed.';
-      setError(message);
-    } finally { setProcessing(false); }
-  };
-
-  const handleDemo = async () => {
-    setError(''); setProcessing(true);
-    try { const id = await onDemoCheckout(items); setOrderId(id); setDone(true); } catch (err) {
-      const message = err instanceof Error ? err.message : 'We could not save your order.';
-      setError(message);
-    } finally { setProcessing(false); }
-  };
-
-  return (
-    <div className="modal-backdrop">
-      <div className="checkout-modal">
-        {done ? (
-          <div className="py-8 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><Check className="h-8 w-8" /></div>
-            <h2 className="mt-5 text-2xl font-black">Payment successful</h2>
-            <p className="mt-2 text-sm text-slate-500">Your order <b>#{orderId}</b> has been confirmed.</p>
-            <div className="invoice-box mt-6 text-left">
-              <div className="flex justify-between"><span>Invoice total</span><b>{currency(total)}</b></div>
-              <div className="mt-2 flex justify-between text-xs text-slate-500"><span>Confirmation sent to</span><span>{user?.email || 'guest@nexatech.com'}</span></div>
-            </div>
-            <button onClick={onClose} className="mt-6 w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white">Continue shopping</button>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between">
-              <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Checkout</p><h2 className="mt-1 text-xl font-black">Secure payment</h2></div>
-              <button onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100"><X /></button>
-            </div>
-            <div className="payment-preview mt-6">
-              <span className="text-xs font-bold text-indigo-200">NEXA<span className="text-white">PAY</span></span>
-              <span className="text-xl tracking-[0.2em]">Total: {currency(total)}</span>
-              <div className="flex justify-between text-[10px] text-indigo-200"><span>{items.length} ITEM{items.length > 1 ? 'S' : ''}</span><span>SECURE</span></div>
-            </div>
-            {error && <p className="mt-4 text-xs font-semibold text-[#ef2d48]">{error}</p>}
-            {stripeReady ? (
-              <button disabled={processing} onClick={handleStripe} className="mt-6 w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white disabled:opacity-60">
-                {processing ? 'Redirecting to Stripe...' : 'Pay with Stripe'}
-              </button>
-            ) : (
-              <button disabled={processing} onClick={handleDemo} className="mt-6 w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white disabled:opacity-60">
-                {processing ? 'Processing...' : 'Pay securely (demo)'}
-              </button>
-            )}
-            <p className="mt-3 text-center text-[10px] text-slate-400">
-              <ShieldCheck className="mr-1 inline h-3 w-3" />
-              {stripeReady ? 'You will be redirected to Stripe to complete your payment.' : 'Demo checkout — no real charge is made. Add a Stripe key for real payments.'}
-            </p>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onBuyNow, onBack }: { product: Product; user: User | null; inWishlist: boolean; onToggleWishlist: (product: Product) => void; onAdd: (product: Product, quantity: number) => void; onBuyNow: (product: Product, quantity: number) => void; onBack: () => void }) {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -968,13 +893,11 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const [cartOpen, setCartOpen] = useState(false);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [adminBypass, setAdminBypass] = useState(() => localStorage.getItem('nexa-admin-bypass') === '1');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
-  const [stripeReady] = useState(() => !!import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY);
   const [wishlist, setWishlist] = useState<number[]>([]);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [promoCode, setPromoCode] = useState('');
@@ -1233,21 +1156,6 @@ export default function App() {
     setOrders((current) => current.map((item) => item.id === order.id ? { ...item, status: 'Cancelled' } : item));
     const { data: refreshed } = await supabase.from('products').select('id, name, category, price, original_price, rating, reviews, image, badge, stock').order('created_at');
     if (refreshed) setProducts(((refreshed as ProductRow[]).map(fromProductRow)));
-  };
-
-  const startStripeCheckout = async () => {
-    if (!user || user.role === 'admin') throw new Error('Please sign in as a customer to checkout.');
-    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-checkout-session`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}` },
-      body: JSON.stringify({ items: cart.map((item) => ({ id: item.id, name: item.name, price: item.price, quantity: item.quantity, image: item.image })), origin: window.location.origin }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      throw new Error(body.error || `Checkout failed (${response.status})`);
-    }
-    const { url } = await response.json();
-    if (url) window.location.href = url;
   };
 
   const selectedProduct = selectedProductId !== null ? products.find((p) => p.id === selectedProductId) || null : null;
