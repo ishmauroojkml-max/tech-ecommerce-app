@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Bell,
   Check,
+  CheckCircle2,
   ChevronDown,
   Clock,
   Heart,
@@ -26,6 +27,7 @@ import {
   Star,
   Tag,
   Trash2,
+  TriangleAlert,
   UserRound,
   X,
   Zap,
@@ -47,6 +49,24 @@ function orderTotals(subtotal: number, promoDiscount: number) {
   const shipping = subtotal === 0 || afterDiscount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
   const tax = afterDiscount * TAX_RATE;
   return { discountAmount, shipping, tax, total: afterDiscount + shipping + tax };
+}
+
+type Toast = { id: number; message: string; kind: 'success' | 'error' | 'info' };
+
+function ToastStack({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: number) => void }) {
+  return (
+    <div className="toast-stack" aria-live="polite">
+      {toasts.map((toast) => (
+        <div key={toast.id} className={`toast toast-${toast.kind}`} role="status">
+          {toast.kind === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />}
+          {toast.kind === 'error' && <TriangleAlert className="h-4 w-4 shrink-0 text-red-400" />}
+          {toast.kind === 'info' && <Bell className="h-4 w-4 shrink-0 text-indigo-300" />}
+          <span className="flex-1">{toast.message}</span>
+          <button onClick={() => onDismiss(toast.id)} className="rounded p-0.5 text-slate-400 hover:text-white" aria-label="Dismiss notification"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const seedProducts: Product[] = [
@@ -254,7 +274,7 @@ function AuthPage({ mode, onMode, onLogin, onSignup, onAdminBypass, onBack }: {
   );
 }
 
-function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode, onPromoChange }: {
+function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode, onPromoChange, onToast }: {
   items: CartItem[];
   onClose: () => void;
   onChange: (id: number, amount: number) => void;
@@ -262,6 +282,7 @@ function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode
   onDemoPay: () => void;
   promoCode: string;
   onPromoChange: (code: string) => void;
+  onToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
 }) {
   const [promoInput, setPromoInput] = useState(promoCode);
   const [promoMessage, setPromoMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -279,8 +300,10 @@ function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode
     if (PROMO_CODES[normalized]) {
       onPromoChange(normalized);
       setPromoMessage({ type: 'ok', text: `${normalized} applied — ${PROMO_CODES[normalized].label}!` });
+      onToast(`Promo code ${normalized} applied`, 'success');
     } else {
       setPromoMessage({ type: 'err', text: `"${normalized}" is not a valid code. Try SAVE10.` });
+      onToast(`"${normalized}" is not a valid promo code`, 'error');
     }
   };
 
@@ -298,7 +321,13 @@ function CartDrawer({ items, onClose, onChange, onCheckout, onDemoPay, promoCode
           <button onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100"><X /></button>
         </div>
         <div className="flex-1 space-y-4 overflow-auto py-5">
-          {items.length === 0 ? <div className="py-16 text-center text-sm text-slate-500">Your cart is waiting for something great.</div> : items.map((item) => (
+          {items.length === 0 ? (
+            <div className="py-16 text-center">
+              <ShoppingCart className="mx-auto h-8 w-8 text-slate-300" />
+              <p className="mt-3 text-sm text-slate-500">Your cart is waiting for something great.</p>
+              <button onClick={onClose} className="mt-4 rounded-lg bg-[#4438ca] px-4 py-2 text-xs font-bold text-white hover:bg-[#3730a3]">Browse products</button>
+            </div>
+          ) : items.map((item) => (
             <div key={item.id} className="flex gap-3">
               <img src={item.image} alt={item.name} className="h-16 w-16 rounded-lg object-cover mix-blend-multiply" />
               <div className="min-w-0 flex-1">
@@ -627,7 +656,7 @@ function OrdersPage({ orders, onCancel, onBack }: { orders: Order[]; onCancel: (
   );
 }
 
-function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateOrderStatus, onLogout, onStore }: {
+function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateOrderStatus, onLogout, onStore, onToast }: {
   products: Product[];
   orders: Order[];
   onSaveProduct: (product: Product, editingId: number | null) => Promise<void>;
@@ -635,6 +664,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
   onUpdateOrderStatus: (orderId: string, status: string) => Promise<void>;
   onLogout: () => Promise<void>;
   onStore: () => void;
+  onToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
 }) {
   const [tab, setTab] = useState<'overview' | 'orders'>('overview');
   const [editing, setEditing] = useState<Product | null>(null);
@@ -675,10 +705,20 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
     setStatusUpdating(orderId);
     try {
       await onUpdateOrderStatus(orderId, status);
+      onToast(`Order marked as ${status}`, 'success');
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Could not update the order status.');
     } finally {
       setStatusUpdating(null);
+    }
+  };
+
+  const removeProduct = async (product: Product) => {
+    try {
+      await onDeleteProduct(product.id);
+      onToast(`${product.name} removed from catalog`, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not delete this product.', 'error');
     }
   };
 
@@ -696,7 +736,12 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
       setError('Enter a product name, image, and valid prices.'); return;
     }
     const next: Product = { id: editing?.id || 0, name: draft.name.trim(), category: draft.category || 'Accessories', price, originalPrice, rating: Number(draft.rating) || 5, reviews: Number(draft.reviews) || 0, image: draft.image.trim(), badge: draft.badge || 'New', stock };
-    try { await onSaveProduct(next, editing?.id || null); setShowForm(false); setError(''); } catch (err) {
+    try {
+      await onSaveProduct(next, editing?.id || null);
+      setShowForm(false);
+      setError('');
+      onToast(editing ? `${next.name} updated` : `${next.name} added to catalog`, 'success');
+    } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not save this product.';
       console.error('[AdminPage] saveProduct failed:', err);
       setError(message);
@@ -710,7 +755,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
       </div>
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Overview</p><h1 className="mt-1 text-3xl font-black">Good morning, Admin</h1><p className="mt-2 text-sm text-slate-500">Manage your catalog and keep an eye on store performance.</p></div>
+          <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Dashboard</p><h1 className="mt-1 text-3xl font-black">Good morning, Admin</h1><p className="mt-2 text-sm text-slate-500">Manage your catalog and keep an eye on store performance.</p></div>
           <div className="flex gap-2 rounded-xl border border-slate-200 bg-white p-1">
             <button onClick={() => setTab('overview')} className={`rounded-lg px-4 py-2 text-xs font-bold ${tab === 'overview' ? 'bg-[#4438ca] text-white' : 'text-slate-500 hover:text-slate-900'}`}>Overview</button>
             <button onClick={() => setTab('orders')} className={`rounded-lg px-4 py-2 text-xs font-bold ${tab === 'orders' ? 'bg-[#4438ca] text-white' : 'text-slate-500 hover:text-slate-900'}`}>Orders Management{activeOrders > 0 ? ` (${activeOrders})` : ''}</button>
@@ -754,7 +799,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
                     <td className="py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${product.stock !== undefined && product.stock <= 0 ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>{product.stock !== undefined && product.stock <= 0 ? 'Sold out' : 'Active'}</span></td>
                     <td className="py-3 text-right">
                       <button onClick={() => openForm(product)} className="mr-2 rounded p-2 text-slate-500 hover:bg-slate-100"><Pencil className="h-4 w-4" /></button>
-                      <button onClick={() => { void onDeleteProduct(product.id); }} className="rounded p-2 text-slate-500 hover:bg-red-50 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+                      <button onClick={() => void removeProduct(product)} className="rounded p-2 text-slate-500 hover:bg-red-50 hover:text-red-500" aria-label={`Delete ${product.name}`}><Trash2 className="h-4 w-4" /></button>
                     </td>
                   </tr>
                 ))}
@@ -885,7 +930,7 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
       <section id="store">
         <div className="mb-5 flex items-end justify-between">
           <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#4438ca]">Handpicked for you</p><h2 className="mt-1 text-2xl font-black tracking-tight">Flash Deals</h2></div>
-          <button className="text-xs font-bold text-slate-600">View all deals <ArrowRight className="ml-1 inline h-3.5 w-3.5" /></button>
+          <button onClick={() => { setActiveCategory('All'); setSearch(''); }} className="text-xs font-bold text-slate-600 hover:text-[#4438ca]">View all deals <ArrowRight className="ml-1 inline h-3.5 w-3.5" /></button>
         </div>
         <div className="mb-5 flex flex-wrap items-center gap-3 text-xs font-bold text-slate-500">
           <span className="rounded bg-[#ef2d48] px-2 py-1 text-[10px] text-white">ENDS IN</span>
@@ -928,7 +973,14 @@ function Storefront({ products, search, setSearch, activeCategory, setActiveCate
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} onBuyNow={onBuyNow} onToggleWishlist={onToggleWishlist} inWishlist={inWishlist(product.id)} onView={onView} />)}
         </div>
-        {!filtered.length && <p className="rounded-xl bg-white p-8 text-center text-sm text-slate-500">No products match that search.</p>}
+        {!filtered.length && (
+          <div className="rounded-xl bg-white p-12 text-center">
+            <Search className="mx-auto h-10 w-10 text-slate-300" />
+            <p className="mt-3 text-sm font-bold text-slate-700">No products found</p>
+            <p className="mt-1 text-xs text-slate-500">Try a different search, category, or price range.</p>
+            <button onClick={() => { setActiveCategory('All'); setMaxPrice(priceCeiling); setSearch(''); setSortBy('featured'); }} className="mt-4 rounded-lg bg-[#4438ca] px-4 py-2 text-xs font-bold text-white hover:bg-[#3730a3]">Clear all filters</button>
+          </div>
+        )}
       </section>
       <section id="new" className="border-t border-slate-200 pt-9">
         <div className="mb-5"><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#4438ca]">Just landed</p><h2 className="mt-1 text-2xl font-black tracking-tight">New Arrivals</h2></div>
@@ -962,6 +1014,7 @@ function WishlistDrawer({ products, wishlistIds, onClose, onAdd, onRemove, onVie
             <div className="py-16 text-center">
               <Heart className="mx-auto h-8 w-8 text-slate-300" />
               <p className="mt-3 text-sm text-slate-500">Nothing saved yet.<br />Tap the heart on any product to save it here.</p>
+              <button onClick={onClose} className="mt-4 rounded-lg bg-[#4438ca] px-4 py-2 text-xs font-bold text-white hover:bg-[#3730a3]">Discover products</button>
             </div>
           ) : saved.map((product) => (
             <div key={product.id} className="flex gap-3">
@@ -991,7 +1044,14 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const [cartOpen, setCartOpen] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastId = useRef(0);
+  const showToast = useCallback((message: string, kind: Toast['kind'] = 'success') => {
+    const id = ++toastId.current;
+    setToasts((current) => [...current.slice(-2), { id, message, kind }]);
+    window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 3000);
+  }, []);
+  const dismissToast = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id));
   const [loading, setLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [adminBypass, setAdminBypass] = useState(() => localStorage.getItem('nexa-admin-bypass') === '1');
@@ -1035,8 +1095,7 @@ export default function App() {
       const found = items.find((item) => item.id === product.id);
       return found ? items.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + quantity } : item) : [...items, { ...product, quantity }];
     });
-    setNotice(`${product.name} added to your cart`);
-    window.setTimeout(() => setNotice(''), 2200);
+    showToast(`${product.name} added to your cart`);
   };
   const changeCart = (id: number, amount: number) =>
     setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + amount > 0 ? [{ ...item, quantity: item.quantity + amount }] : []) : [item]));
@@ -1058,8 +1117,7 @@ export default function App() {
     } else {
       localStorage.setItem('nexa-wishlist', JSON.stringify(next));
     }
-    setNotice(has ? `${product.name} removed from wishlist` : `${product.name} saved to wishlist`);
-    window.setTimeout(() => setNotice(''), 2200);
+    showToast(has ? `${product.name} removed from wishlist` : `${product.name} saved to wishlist`);
   };
 
   const inWishlist = (id: number) => wishlist.includes(id);
@@ -1276,7 +1334,7 @@ export default function App() {
 
   if (loading && view === 'store') return <div className="auth-shell"><div className="text-sm font-semibold text-slate-500">Loading NexaTech...</div></div>;
   if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
-  if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
+  if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} onToast={showToast} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
   if (view === 'checkout' && user && cart.length) {
     const checkoutSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const promo = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode] : undefined;
@@ -1290,7 +1348,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f8f9fc] text-slate-900">
       {dataError && <div className="border-b border-red-100 bg-red-50 px-4 py-3 text-center text-xs font-semibold text-red-700">{dataError}</div>}
-      {notice && <div className="toast"><ShoppingCart className="h-4 w-4" /> {notice}</div>}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
       <Header user={user} cartCount={cart.reduce((sum, item) => sum + item.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} />
       <Storefront products={products} search={search} setSearch={setSearch} activeCategory={activeCategory} setActiveCategory={setActiveCategory} onAdd={addToCart} onBuyNow={buyNow} onToggleWishlist={toggleWishlist} inWishlist={inWishlist} onView={(id) => { setSelectedProductId(id); navigate('product'); }} />
       <footer className="mt-12 bg-[#111827] text-white">
@@ -1302,7 +1360,7 @@ export default function App() {
         </div>
         <div className="border-t border-white/10 py-4 text-center text-[10px] text-slate-500">© 2026 NexaTech. All rights reserved.</div>
       </footer>
-      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') navigate('checkout'); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} promoCode={promoCode} onPromoChange={setPromoCode} />}
+      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') navigate('checkout'); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} promoCode={promoCode} onPromoChange={setPromoCode} onToast={showToast} />}
       {wishlistOpen && <WishlistDrawer products={products} wishlistIds={wishlist} onClose={() => setWishlistOpen(false)} onAdd={(product) => { addToCart(product); setWishlistOpen(false); setCartOpen(true); }} onRemove={toggleWishlist} onView={(id) => { setWishlistOpen(false); setSelectedProductId(id); navigate('product'); }} />}
     </div>
   );
