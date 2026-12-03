@@ -1,7 +1,8 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { fromProductRow, type CartItem, type CartItemRow, type Order, type Product, type ProductRow, type Review, type User, type View } from '@/types';
+import { fromOrderRow, fromProductRow, type CartItem, type CartItemRow, type Order, type OrderRow, type Product, type ProductRow, type Review, type User, type View } from '@/types';
 import DemoPaymentForm from '@/components/DemoPaymentForm';
+import CheckoutPage, { OrderReceipt, type PaymentMethod, type PlacedOrder, type ShippingDetails } from '@/components/CheckoutPage';
 import { categories, currency, formatDate, isValidEmail } from '@/lib/utils';
 import {
   ArrowLeft,
@@ -603,11 +604,29 @@ function AccountPage({ user, orders, onView, onLogout }: { user: User; orders: O
   );
 }
 
-function OrdersPage({ orders, onBack }: { orders: Order[]; onBack: () => void }) {
+const STATUS_STEPS = ['Processing', 'Shipped', 'Delivered'] as const;
+
+function OrdersPage({ orders, onCancel, onBack }: { orders: Order[]; onCancel: (order: Order) => Promise<void>; onBack: () => void }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState('');
+
+  const cancel = async (order: Order) => {
+    setCancelError('');
+    setCancelling(order.id);
+    try {
+      await onCancel(order);
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Could not cancel this order.');
+    } finally {
+      setCancelling(null);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <button onClick={onBack} className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> Back</button>
-      <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">History</p><h1 className="mt-1 text-3xl font-black">Your orders</h1></div>
+      <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">History</p><h1 className="mt-1 text-3xl font-black">My Orders</h1></div>
       {orders.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
           <Package className="mx-auto h-12 w-12 text-slate-300" />
@@ -615,30 +634,68 @@ function OrdersPage({ orders, onBack }: { orders: Order[]; onBack: () => void })
         </div>
       ) : (
         <div className="space-y-4">
-          {orders.map((order) => (
-            <div key={order.id} className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <b className="text-sm">#{order.id.slice(0, 8)}</b>
-                  <p className="mt-1 text-xs text-slate-400">{formatDate(order.date)}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-600">{order.status}</span>
-                  <span className="font-black">{currency(order.total)}</span>
-                </div>
-              </div>
-              <div className="mt-3 space-y-2">
-                {order.items.map((item) => (
-                  <div key={item.id} className="flex items-center gap-3 text-xs">
-                    <img src={item.image} alt="" className="h-8 w-8 rounded object-cover mix-blend-multiply" />
-                    <span className="flex-1 font-semibold">{item.name}</span>
-                    <span className="text-slate-400">×{item.quantity}</span>
-                    <span className="font-bold">{currency(item.price * item.quantity)}</span>
+          {cancelError && <p className="rounded-lg bg-red-50 px-4 py-2 text-xs font-semibold text-red-600">{cancelError}</p>}
+          {orders.map((order) => {
+            const stepIndex = STATUS_STEPS.indexOf(order.status as typeof STATUS_STEPS[number]);
+            const cancelled = order.status === 'Cancelled';
+            const expanded = expandedId === order.id;
+            return (
+              <div key={order.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <b className="text-sm">#{order.displayId}</b>
+                    <p className="mt-1 text-xs text-slate-400">{formatDate(order.date)} · {order.items.reduce((sum, item) => sum + item.quantity, 0)} item(s)</p>
                   </div>
-                ))}
+                  <div className="flex items-center gap-3">
+                    <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${cancelled ? 'bg-red-50 text-red-600' : order.status === 'Delivered' ? 'bg-emerald-50 text-emerald-600' : order.status === 'Shipped' ? 'bg-sky-50 text-sky-600' : 'bg-amber-50 text-amber-600'}`}>{order.status}</span>
+                    <span className="font-black">{currency(order.total)}</span>
+                  </div>
+                </div>
+
+                {!cancelled && stepIndex >= 0 && (
+                  <div className="mt-4 flex items-center">
+                    {STATUS_STEPS.map((step, index) => (
+                      <div key={step} className="flex flex-1 items-center last:flex-none">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold ${index <= stepIndex ? 'bg-[#4438ca] text-white' : 'bg-slate-200 text-slate-400'}`}>
+                            {index < stepIndex ? <Check className="h-3.5 w-3.5" /> : index + 1}
+                          </span>
+                          <span className={`text-[9px] font-bold uppercase tracking-wide ${index <= stepIndex ? 'text-slate-700' : 'text-slate-400'}`}>{step}</span>
+                        </div>
+                        {index < STATUS_STEPS.length - 1 && <div className={`mx-1 mb-4 h-0.5 flex-1 ${index < stepIndex ? 'bg-[#4438ca]' : 'bg-slate-200'}`} />}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-3 space-y-2">
+                  {order.items.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3 text-xs">
+                      <img src={item.image} alt="" className="h-8 w-8 rounded object-cover mix-blend-multiply" />
+                      <span className="flex-1 font-semibold">{item.name}</span>
+                      <span className="text-slate-400">×{item.quantity}</span>
+                      <span className="font-bold">{currency(item.price * item.quantity)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 flex items-center gap-3">
+                  <button onClick={() => setExpandedId(expanded ? null : order.id)} className="text-xs font-bold text-[#4438ca]">{expanded ? 'Hide receipt' : 'View receipt'}</button>
+                  {order.status === 'Processing' && (
+                    <button onClick={() => void cancel(order)} disabled={cancelling === order.id} className="text-xs font-bold text-slate-400 hover:text-red-500 disabled:opacity-50">
+                      {cancelling === order.id ? 'Cancelling...' : 'Cancel order'}
+                    </button>
+                  )}
+                </div>
+
+                {expanded && (
+                  <div className="mt-4 rounded-xl bg-slate-50 p-4">
+                    <OrderReceipt order={order} />
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -938,14 +995,14 @@ export default function App() {
 
   const navigate = (next: View) => {
     setView(next);
-    const path = next === 'admin' ? '/admin' : next === 'account' ? '/account' : next === 'orders' ? '/orders' : next === 'product' ? '/product' : next === 'demo-pay' ? '/demo-pay' : '/';
+    const path = next === 'admin' ? '/admin' : next === 'account' ? '/account' : next === 'orders' ? '/orders' : next === 'product' ? '/product' : next === 'demo-pay' ? '/demo-pay' : next === 'checkout' ? '/checkout' : '/';
     window.history.pushState({}, '', path);
     window.scrollTo(0, 0);
   };
   useEffect(() => {
     const onPop = () => {
       const p = window.location.pathname;
-      setView(p === '/admin' ? 'admin' : p === '/account' ? 'account' : p === '/orders' ? 'orders' : p === '/demo-pay' ? 'demo-pay' : 'store');
+      setView(p === '/admin' ? 'admin' : p === '/account' ? 'account' : p === '/orders' ? 'orders' : p === '/demo-pay' ? 'demo-pay' : p === '/checkout' ? 'checkout' : 'store');
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -1025,10 +1082,23 @@ export default function App() {
 
   useEffect(() => {
     if (!user || user.role === 'admin') { setOrders([]); return; }
-    void supabase.from('orders').select('id, email, items, total, created_at, status').order('created_at', { ascending: false }).then(({ data, error }) => {
+    void supabase.from('orders').select('id, email, items, total, created_at, status, display_id, shipping_name, shipping_address, shipping_city, shipping_zip, payment_method').order('created_at', { ascending: false }).then(({ data, error }) => {
       if (error) { setDataError('We could not load your orders.'); return; }
-      setOrders(((data || []) as Array<{ id: string; email: string; items: CartItem[]; total: number; created_at: string; status: string }>).map((o) => ({ id: o.id, email: o.email, items: o.items, total: Number(o.total), date: o.created_at, status: o.status })));
+      setOrders(((data || []) as OrderRow[]).map(fromOrderRow));
     });
+  }, [user]);
+
+  // Demo lifecycle: nudge Processing -> Shipped -> Delivered, then refresh the list.
+  useEffect(() => {
+    if (!user || user.role !== 'customer') return;
+    const tick = async () => {
+      await supabase.rpc('advance_order_statuses');
+      const { data } = await supabase.from('orders').select('id, email, items, total, created_at, status, display_id, shipping_name, shipping_address, shipping_city, shipping_zip, payment_method').order('created_at', { ascending: false });
+      if (data) setOrders(((data) as OrderRow[]).map(fromOrderRow));
+    };
+    void tick();
+    const interval = window.setInterval(() => void tick(), 60000);
+    return () => window.clearInterval(interval);
   }, [user]);
 
   // Load wishlist: Supabase for signed-in customers, localStorage for guests.
@@ -1133,20 +1203,36 @@ export default function App() {
     setProducts((current) => current.filter((item) => item.id !== id));
   };
 
-  const completeOrder = async (items: CartItem[]) => {
-    const { data, error } = await supabase.rpc('create_order', { p_items: items.map((item) => ({ id: item.id, quantity: item.quantity })) });
+  const completeOrder = async (items: CartItem[], shipping: ShippingDetails, payment: PaymentMethod): Promise<PlacedOrder> => {
+    const { data, error } = await supabase.rpc('create_order', {
+      p_items: items.map((item) => ({ id: item.id, quantity: item.quantity })),
+      p_shipping_name: shipping.name,
+      p_shipping_address: shipping.address,
+      p_shipping_city: shipping.city,
+      p_shipping_zip: shipping.zip,
+      p_payment_method: payment,
+    });
     if (error || !data) throw error || new Error('Order was not created');
     setCart([]);
+    setPromoCode('');
     if (user && user.role === 'customer') {
       const { error: clearError } = await supabase.from('cart_items').delete().eq('user_id', user.id);
       if (clearError) console.error('[cart] clear error after order:', clearError.message);
     }
     const orderId = String(data);
-    const { data: latestOrders } = await supabase.from('orders').select('id, email, items, total, created_at, status').order('created_at', { ascending: false });
-    if (latestOrders) setOrders((latestOrders as Array<{ id: string; email: string; items: CartItem[]; total: number; created_at: string; status: string }>).map((o) => ({ id: o.id, email: o.email, items: o.items, total: Number(o.total), date: o.created_at, status: o.status })));
+    const { data: latestOrders } = await supabase.from('orders').select('id, email, items, total, created_at, status, display_id, shipping_name, shipping_address, shipping_city, shipping_zip, payment_method').order('created_at', { ascending: false });
+    if (latestOrders) setOrders(((latestOrders) as OrderRow[]).map(fromOrderRow));
     const { data: refreshed } = await supabase.from('products').select('id, name, category, price, original_price, rating, reviews, image, badge, stock').order('created_at');
     if (refreshed) setProducts(((refreshed as ProductRow[]).map(fromProductRow)));
-    return orderId;
+    return { displayId: orderId, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0), paymentMethod: payment };
+  };
+
+  const cancelOrder = async (order: Order) => {
+    const { error } = await supabase.rpc('cancel_order', { p_order_id: order.id });
+    if (error) throw error;
+    setOrders((current) => current.map((item) => item.id === order.id ? { ...item, status: 'Cancelled' } : item));
+    const { data: refreshed } = await supabase.from('products').select('id, name, category, price, original_price, rating, reviews, image, badge, stock').order('created_at');
+    if (refreshed) setProducts(((refreshed as ProductRow[]).map(fromProductRow)));
   };
 
   const startStripeCheckout = async () => {
@@ -1169,14 +1255,15 @@ export default function App() {
   if (loading && view === 'store') return <div className="auth-shell"><div className="text-sm font-semibold text-slate-500">Loading NexaTech...</div></div>;
   if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
   if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onLogout={logout} onStore={() => navigate('store')} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
-  if (view === 'demo-pay') {
-    const demoSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const promoDiscount = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode].discount : 0;
-    return <DemoPaymentForm total={orderTotals(demoSubtotal, promoDiscount).total} onBack={() => navigate('store')} onComplete={async () => { setCart([]); setPromoCode(''); if (user && user.role === 'customer') { const { error: clearError } = await supabase.from('cart_items').delete().eq('user_id', user.id); if (clearError) console.error('[cart] clear error after demo:', clearError.message); } }} />;
+  if (view === 'checkout' && user && cart.length) {
+    const checkoutSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const promo = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode] : undefined;
+    const totals = orderTotals(checkoutSubtotal, promo?.discount ?? 0);
+    return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><CheckoutPage items={cart} total={totals.total} promoLabel={promo ? `${Math.round(promo.discount * 100)}% off (${promoCode})` : ''} onComplete={(shipping, payment) => completeOrder(cart, shipping, payment)} onBack={() => navigate('store')} /></div>;
   }
   if (view === 'product' && selectedProduct) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><ProductDetail product={selectedProduct} user={user} inWishlist={inWishlist(selectedProduct.id)} onToggleWishlist={toggleWishlist} onAdd={addToCart} onBuyNow={buyNow} onBack={() => navigate('store')} /></div>;
   if (view === 'account' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><AccountPage user={user} orders={orders} onView={navigate} onLogout={logout} /></div>;
-  if (view === 'orders' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><OrdersPage orders={orders} onBack={() => navigate('store')} /></div>;
+  if (view === 'orders' && user) return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><OrdersPage orders={orders} onCancel={cancelOrder} onBack={() => navigate('store')} /></div>;
 
   return (
     <div className="min-h-screen bg-[#f8f9fc] text-slate-900">
@@ -1193,9 +1280,8 @@ export default function App() {
         </div>
         <div className="border-t border-white/10 py-4 text-center text-[10px] text-slate-500">© 2026 NexaTech. All rights reserved.</div>
       </footer>
-      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') setCheckoutOpen(true); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} promoCode={promoCode} onPromoChange={setPromoCode} />}
+      {cartOpen && <CartDrawer items={cart} onClose={() => setCartOpen(false)} onChange={changeCart} onCheckout={() => { setCartOpen(false); if (user && user.role !== 'admin') navigate('checkout'); else navigate('login'); }} onDemoPay={() => { setCartOpen(false); navigate('demo-pay'); }} promoCode={promoCode} onPromoChange={setPromoCode} />}
       {wishlistOpen && <WishlistDrawer products={products} wishlistIds={wishlist} onClose={() => setWishlistOpen(false)} onAdd={(product) => { addToCart(product); setWishlistOpen(false); setCartOpen(true); }} onRemove={toggleWishlist} onView={(id) => { setWishlistOpen(false); setSelectedProductId(id); navigate('product'); }} />}
-      {checkoutOpen && user && <CheckoutModal items={cart} user={user} onClose={() => setCheckoutOpen(false)} onStripeCheckout={startStripeCheckout} onDemoCheckout={completeOrder} stripeReady={stripeReady} />}
     </div>
   );
 }
