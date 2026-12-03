@@ -627,19 +627,61 @@ function OrdersPage({ orders, onCancel, onBack }: { orders: Order[]; onCancel: (
   );
 }
 
-function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onLogout, onStore }: {
+function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateOrderStatus, onLogout, onStore }: {
   products: Product[];
   orders: Order[];
   onSaveProduct: (product: Product, editingId: number | null) => Promise<void>;
   onDeleteProduct: (id: number) => Promise<void>;
+  onUpdateOrderStatus: (orderId: string, status: string) => Promise<void>;
   onLogout: () => Promise<void>;
   onStore: () => void;
 }) {
+  const [tab, setTab] = useState<'overview' | 'orders'>('overview');
   const [editing, setEditing] = useState<Product | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState<Partial<Product>>({});
   const [error, setError] = useState('');
-  const totalSales = orders.reduce((sum, order) => sum + order.total, 0);
+  const [statusUpdating, setStatusUpdating] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState('');
+  const totalSales = orders.filter((order) => order.status !== 'Cancelled').reduce((sum, order) => sum + order.total, 0);
+  const activeOrders = orders.filter((order) => order.status === 'Processing' || order.status === 'Shipped').length;
+  const lowStockProducts = products.filter((product) => product.stock !== undefined && product.stock > 0 && product.stock <= 5);
+  const outOfStockProducts = products.filter((product) => product.stock !== undefined && product.stock <= 0);
+
+  const monthLabels = (() => {
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const now = new Date();
+    return Array.from({ length: 7 }, (_, index) => {
+      const month = new Date(now.getFullYear(), now.getMonth() - (6 - index), 1);
+      return names[month.getMonth()];
+    });
+  })();
+
+  const monthlyRevenue = useMemo(() => {
+    const now = new Date();
+    const buckets = Array.from({ length: 7 }, () => 0);
+    orders.forEach((order) => {
+      if (order.status === 'Cancelled') return;
+      const date = new Date(order.date);
+      const monthsBack = (now.getFullYear() - date.getFullYear()) * 12 + (now.getMonth() - date.getMonth());
+      if (monthsBack >= 0 && monthsBack < 7) buckets[6 - monthsBack] += order.total;
+    });
+    return buckets;
+  }, [orders]);
+  const maxMonthly = Math.max(100, ...monthlyRevenue);
+
+  const updateStatus = async (orderId: string, status: string) => {
+    setStatusError('');
+    setStatusUpdating(orderId);
+    try {
+      await onUpdateOrderStatus(orderId, status);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not update the order status.');
+    } finally {
+      setStatusUpdating(null);
+    }
+  };
+
   const openForm = (product?: Product) => {
     setDraft(product || { name: '', category: 'Audio', price: 0, originalPrice: 0, rating: 5, reviews: 0, image: seedProducts[2].image, badge: 'New', stock: 50 });
     setEditing(product || null);
@@ -667,21 +709,33 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onLogout,
         <div className="flex items-center gap-4 text-sm text-slate-500"><button onClick={onStore} className="hidden sm:block">View store</button><button onClick={onLogout} className="flex items-center gap-2"><LogOut className="h-4 w-4" /> Sign out</button></div>
       </div>
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Overview</p><h1 className="mt-1 text-3xl font-black">Good morning, Admin</h1><p className="mt-2 text-sm text-slate-500">Manage your catalog and keep an eye on store performance.</p></div>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div><p className="text-xs font-bold uppercase tracking-widest text-[#4438ca]">Overview</p><h1 className="mt-1 text-3xl font-black">Good morning, Admin</h1><p className="mt-2 text-sm text-slate-500">Manage your catalog and keep an eye on store performance.</p></div>
+          <div className="flex gap-2 rounded-xl border border-slate-200 bg-white p-1">
+            <button onClick={() => setTab('overview')} className={`rounded-lg px-4 py-2 text-xs font-bold ${tab === 'overview' ? 'bg-[#4438ca] text-white' : 'text-slate-500 hover:text-slate-900'}`}>Overview</button>
+            <button onClick={() => setTab('orders')} className={`rounded-lg px-4 py-2 text-xs font-bold ${tab === 'orders' ? 'bg-[#4438ca] text-white' : 'text-slate-500 hover:text-slate-900'}`}>Orders Management{activeOrders > 0 ? ` (${activeOrders})` : ''}</button>
+          </div>
+        </div>
+        {tab === 'overview' && (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="stat-card"><span>Total sales</span><b>{currency(totalSales || 24850)}</b><small className="text-emerald-600">+18.4% this month</small></div>
-          <div className="stat-card"><span>Total orders</span><b>{orders.length || 124}</b><small className="text-emerald-600">+12.6% this month</small></div>
-          <div className="stat-card"><span>Products</span><b>{products.length}</b><small>Active in catalog</small></div>
-          <div className="stat-card"><span>Conversion rate</span><b>4.8%</b><small className="text-emerald-600">+0.7% this month</small></div>
+          <div className="stat-card"><span>Total revenue</span><b>{currency(totalSales)}</b><small>{orders.filter((order) => order.status !== 'Cancelled').length} paid order(s)</small></div>
+          <div className="stat-card"><span>Total orders</span><b>{orders.length}</b><small>{activeOrders} awaiting fulfilment</small></div>
+          <div className="stat-card"><span>Active products</span><b>{products.filter((product) => product.stock === undefined || product.stock > 0).length}</b><small>{products.length} in catalog</small></div>
+          <div className="stat-card"><span>Low stock alerts</span><b className={lowStockProducts.length + outOfStockProducts.length > 0 ? 'text-orange-500' : ''}>{lowStockProducts.length + outOfStockProducts.length}</b><small>{outOfStockProducts.length} out of stock · {lowStockProducts.length} low</small></div>
         </div>
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
           <section className="admin-panel">
-            <div className="mb-6 flex items-center justify-between"><div><h2 className="text-lg font-black">Sales overview</h2><p className="mt-1 text-xs text-slate-500">Revenue over the last 7 months</p></div><button className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold">Last 7 months <ChevronDown className="ml-1 inline h-3 w-3" /></button></div>
-            <div className="chart"><div className="chart-bars">{[48, 62, 43, 72, 58, 84, 96].map((h, i) => <div key={i} className="chart-column"><span style={{ height: `${h}%` }} /><small>{['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'][i]}</small></div>)}</div></div>
+            <div className="mb-6 flex items-center justify-between"><div><h2 className="text-lg font-black">Sales overview</h2><p className="mt-1 text-xs text-slate-500">Revenue over the last 7 months</p></div><span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold">Last 7 months <ChevronDown className="ml-1 inline h-3 w-3" /></span></div>
+            {orders.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 p-6 text-center text-xs text-slate-500">No orders yet — the revenue chart fills in as customers check out.</p>
+            ) : (
+              <div className="chart"><div className="chart-bars">{monthlyRevenue.map((value, index) => <div key={index} className="chart-column"><span style={{ height: `${Math.max(4, (value / maxMonthly) * 100)}%` }} /><small>{monthLabels[index]}</small></div>)}</div></div>
+            )}
           </section>
           <section className="admin-panel">
             <div className="mb-5 flex items-center justify-between"><h2 className="text-lg font-black">Recent orders</h2><Package className="h-5 w-5 text-[#4438ca]" /></div>
-            {orders.slice(0, 4).map((order) => <div key={order.id} className="flex items-center justify-between border-b border-slate-100 py-3 text-xs"><div><b>#{order.id.slice(0, 8)}</b><p className="mt-1 text-slate-400">{order.email}</p></div><span className="font-bold">{currency(order.total)}</span></div>)}
+            {orders.slice(0, 4).map((order) => <div key={order.id} className="flex items-center justify-between border-b border-slate-100 py-3 text-xs"><div><b>#{order.displayId}</b><p className="mt-1 text-slate-400">{order.email}</p></div><span className="font-bold">{currency(order.total)}</span></div>)}
             {!orders.length && <p className="rounded-lg bg-slate-50 p-5 text-center text-xs text-slate-500">Orders will appear here after checkout.</p>}
           </section>
         </div>
@@ -708,6 +762,50 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onLogout,
             </table>
           </div>
         </section>
+        </>
+        )}
+        {tab === 'orders' && (
+          <section className="admin-panel">
+            <div className="mb-6"><h2 className="text-lg font-black">Orders management</h2><p className="mt-1 text-xs text-slate-500">View every customer order and move it through fulfilment. Changes appear in the customer's "My Orders" instantly.</p></div>
+            {statusError && <p className="mb-4 rounded-lg bg-red-50 px-4 py-2 text-xs font-semibold text-red-600">{statusError}</p>}
+            {orders.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 p-8 text-center text-xs text-slate-500">No customer orders yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-xs">
+                  <thead className="border-b border-slate-200 text-slate-400"><tr><th className="pb-3">Order</th><th className="pb-3">Customer</th><th className="pb-3">Items</th><th className="pb-3">Total</th><th className="pb-3">Placed</th><th className="pb-3">Status</th><th className="pb-3 text-right">Update</th></tr></thead>
+                  <tbody>
+                    {orders.map((order) => (
+                      <tr key={order.id} className="border-b border-slate-100">
+                        <td className="py-3"><b>#{order.displayId}</b></td>
+                        <td className="py-3 text-slate-500">{order.email || '—'}<br /><span className="text-[10px] text-slate-400">{order.shippingName}{order.shippingCity ? `, ${order.shippingCity}` : ''}</span></td>
+                        <td className="py-3 text-slate-500">{order.items.reduce((sum, item) => sum + item.quantity, 0)} item(s)</td>
+                        <td className="py-3 font-bold">{currency(order.total)}</td>
+                        <td className="py-3 text-slate-500">{formatDate(order.date)}</td>
+                        <td className="py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${order.status === 'Delivered' ? 'bg-emerald-50 text-emerald-600' : order.status === 'Shipped' ? 'bg-sky-50 text-sky-600' : order.status === 'Cancelled' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>{order.status}</span></td>
+                        <td className="py-3 text-right">
+                          {order.status === 'Cancelled' ? (
+                            <span className="text-[10px] text-slate-400">—</span>
+                          ) : (
+                            <select
+                              value={order.status}
+                              disabled={statusUpdating === order.id}
+                              onChange={(e) => void updateStatus(order.id, e.target.value)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-400 disabled:opacity-50"
+                              aria-label={`Update status for order ${order.displayId}`}
+                            >
+                              {['Processing', 'Shipped', 'Delivered'].map((status) => <option key={status} value={status}>{status}</option>)}
+                            </select>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </main>
       {showForm && (
         <div className="modal-backdrop">
@@ -1011,6 +1109,16 @@ export default function App() {
     });
   }, [user]);
 
+  // Admin sees every customer's order via SECURITY DEFINER RPC (orders RLS is owner-scoped).
+  useEffect(() => {
+    if (!user || user.role !== 'admin' || user.id === 'admin-bypass') return;
+    void (async () => {
+      const { data, error } = await supabase.rpc('get_all_orders');
+      if (error) { console.error('[admin orders] load error:', error.message); return; }
+      setOrders(((data || []) as OrderRow[]).map(fromOrderRow));
+    })();
+  }, [user]);
+
   // Demo lifecycle: nudge Processing -> Shipped -> Delivered, then refresh the list.
   useEffect(() => {
     if (!user || user.role !== 'customer') return;
@@ -1158,11 +1266,17 @@ export default function App() {
     if (refreshed) setProducts(((refreshed as ProductRow[]).map(fromProductRow)));
   };
 
+  const adminUpdateOrderStatus = async (orderId: string, status: string) => {
+    const { error } = await supabase.rpc('admin_update_order_status', { p_order_id: orderId, p_status: status });
+    if (error) throw error;
+    setOrders((current) => current.map((item) => item.id === orderId ? { ...item, status } : item));
+  };
+
   const selectedProduct = selectedProductId !== null ? products.find((p) => p.id === selectedProductId) || null : null;
 
   if (loading && view === 'store') return <div className="auth-shell"><div className="text-sm font-semibold text-slate-500">Loading NexaTech...</div></div>;
   if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
-  if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onLogout={logout} onStore={() => navigate('store')} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
+  if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
   if (view === 'checkout' && user && cart.length) {
     const checkoutSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const promo = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode] : undefined;
