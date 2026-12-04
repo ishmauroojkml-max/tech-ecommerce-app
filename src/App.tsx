@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { fromOrderRow, fromProductRow, type CartItem, type CartItemRow, type Order, type OrderRow, type Product, type ProductRow, type Review, type User, type View } from '@/types';
 import DemoPaymentForm from '@/components/DemoPaymentForm';
 import CheckoutPage, { OrderReceipt, type PaymentMethod, type PlacedOrder, type ShippingDetails } from '@/components/CheckoutPage';
-import { categories, currency, formatDate, isValidEmail } from '@/lib/utils';
+import { categories, currency, formatDate, isValidEmail, isValidHttpUrl, toNonNegativeInteger, toPositiveNumber } from '@/lib/utils';
 import {
   ArrowLeft,
   ArrowRight,
@@ -213,12 +213,11 @@ function Header({ user, cartCount, wishlistCount, search, setSearch, onView, onC
   );
 }
 
-function AuthPage({ mode, onMode, onLogin, onSignup, onAdminBypass, onBack }: {
+function AuthPage({ mode, onMode, onLogin, onSignup, onBack }: {
   mode: 'login' | 'signup';
   onMode: (mode: 'login' | 'signup') => void;
   onLogin: (email: string, password: string) => Promise<void>;
   onSignup: (name: string, email: string, password: string) => Promise<void>;
-  onAdminBypass: () => void;
   onBack: () => void;
 }) {
   const [name, setName] = useState('');
@@ -235,7 +234,6 @@ function AuthPage({ mode, onMode, onLogin, onSignup, onAdminBypass, onBack }: {
     setError(''); setSubmitting(true);
     try {
       if (mode === 'login') {
-        if (normalizedEmail === 'admin@tech.com') { onAdminBypass(); return; }
         await onLogin(normalizedEmail, password);
       } else {
         await onSignup(name.trim(), normalizedEmail, password);
@@ -266,7 +264,7 @@ function AuthPage({ mode, onMode, onLogin, onSignup, onAdminBypass, onBack }: {
           <button disabled={submitting} className="w-full rounded-lg bg-[#4438ca] py-3 text-sm font-bold text-white hover:bg-[#3730a3] disabled:opacity-60">{submitting ? 'Working...' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
         </form>
         <div className="mt-5 flex items-center justify-center gap-2 text-center text-[11px] text-slate-400">
-          <ShieldCheck className="h-4 w-4 text-[#4438ca]" /> Admin access is assigned to approved accounts. <button onClick={onAdminBypass} className="font-bold text-[#4438ca] hover:underline">Use admin credentials</button>
+          <ShieldCheck className="h-4 w-4 text-[#4438ca]" /> Admin access is limited to approved staff accounts.
         </div>
         <p className="mt-6 text-center text-xs text-slate-500">{mode === 'login' ? 'New to NexaTech?' : 'Already have an account?'} <button onClick={() => onMode(mode === 'login' ? 'signup' : 'login')} className="font-bold text-[#4438ca]">{mode === 'login' ? 'Create one' : 'Sign in'}</button></p>
       </div>
@@ -406,7 +404,7 @@ function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onB
     setReviewError(''); setSubmitting(true);
     try {
       const { error } = await supabase.rpc('submit_review', {
-        p_product_id: product.id, p_rating: myRating, p_comment: myComment.trim() || null,
+        p_product_id: product.id, p_rating: myRating, p_comment: myComment.trim().slice(0, 1000) || null,
       });
       if (error) throw error;
       setReviewSuccess(true); setMyComment('');
@@ -729,13 +727,17 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const price = Number(draft.price);
-    const originalPrice = Number(draft.originalPrice);
-    const stock = Number(draft.stock ?? 50);
-    if (!draft.name?.trim() || !draft.image?.trim() || !Number.isFinite(price) || price < 0 || !Number.isFinite(originalPrice) || originalPrice < price) {
-      setError('Enter a product name, image, and valid prices.'); return;
-    }
-    const next: Product = { id: editing?.id || 0, name: draft.name.trim(), category: draft.category || 'Accessories', price, originalPrice, rating: Number(draft.rating) || 5, reviews: Number(draft.reviews) || 0, image: draft.image.trim(), badge: draft.badge || 'New', stock };
+    const price = toPositiveNumber(draft.price as unknown as string);
+    const originalPrice = toPositiveNumber(draft.originalPrice as unknown as string);
+    const stock = toNonNegativeInteger(String(draft.stock ?? ''));
+    const rating = Number(draft.rating);
+    if (!draft.name?.trim() || draft.name.trim().length > 120) { setError('Enter a product name (max 120 characters).'); return; }
+    if (!draft.image?.trim() || !isValidHttpUrl(draft.image.trim())) { setError('Enter a valid image URL starting with http:// or https://.'); return; }
+    if (price === null || originalPrice === null) { setError('Prices must be positive numbers.'); return; }
+    if (originalPrice < price) { setError('Original price must be greater than or equal to the sale price.'); return; }
+    if (stock === null) { setError('Stock must be a whole number of 0 or more.'); return; }
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) { setError('Rating must be between 1 and 5.'); return; }
+    const next: Product = { id: editing?.id || 0, name: draft.name.trim(), category: draft.category || 'Accessories', price, originalPrice, rating, reviews: Number(draft.reviews) || 0, image: draft.image.trim(), badge: draft.badge || 'New', stock };
     try {
       await onSaveProduct(next, editing?.id || null);
       setShowForm(false);
@@ -1054,7 +1056,6 @@ export default function App() {
   const dismissToast = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id));
   const [loading, setLoading] = useState(true);
   const [dataError, setDataError] = useState('');
-  const [adminBypass, setAdminBypass] = useState(() => localStorage.getItem('nexa-admin-bypass') === '1');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [wishlist, setWishlist] = useState<number[]>([]);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -1065,7 +1066,22 @@ export default function App() {
   useEffect(() => {
     // Guests still use localStorage so they don't lose items before signing in.
     if (!user || user.role === 'admin') {
-      try { const savedCart = localStorage.getItem('nexa-cart'); if (savedCart) setCart(JSON.parse(savedCart) as CartItem[]); } catch { setCart([]); }
+      try {
+        const savedCart = localStorage.getItem('nexa-cart');
+        if (savedCart) {
+          const parsed = JSON.parse(savedCart) as unknown;
+          if (Array.isArray(parsed)) {
+            setCart((parsed as unknown[]).filter((entry): entry is CartItem => {
+              if (!entry || typeof entry !== 'object') return false;
+              const item = entry as Record<string, unknown>;
+              return typeof item.id === 'number' && typeof item.name === 'string'
+                && typeof item.price === 'number' && item.price >= 0
+                && typeof item.quantity === 'number' && Number.isInteger(item.quantity) && item.quantity > 0
+                && typeof item.image === 'string' && isValidHttpUrl(item.image);
+            }));
+          }
+        }
+      } catch { setCart([]); }
     }
   }, [user]);
 
@@ -1144,7 +1160,6 @@ export default function App() {
         }
       }
       if (mounted) {
-        if (localStorage.getItem('nexa-admin-bypass') === '1') setUser({ id: 'admin-bypass', name: 'Nexa Admin', email: 'admin@tech.com', role: 'admin' });
         setLoading(false);
       }
     };
@@ -1152,7 +1167,7 @@ export default function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       void (async () => {
         if (!mounted) return;
-        if (!session?.user) { if (localStorage.getItem('nexa-admin-bypass') !== '1') setUser(null); return; }
+        if (!session?.user) { setUser(null); return; }
         try { setUser(await loadProfile(session.user)); } catch { setUser(null); }
       })();
     });
@@ -1169,7 +1184,7 @@ export default function App() {
 
   // Admin sees every customer's order via SECURITY DEFINER RPC (orders RLS is owner-scoped).
   useEffect(() => {
-    if (!user || user.role !== 'admin' || user.id === 'admin-bypass') return;
+    if (!user || user.role !== 'admin') return;
     void (async () => {
       const { data, error } = await supabase.rpc('get_all_orders');
       if (error) { console.error('[admin orders] load error:', error.message); return; }
@@ -1199,7 +1214,13 @@ export default function App() {
         setWishlist(((data || []) as { product_id: number }[]).map((row) => row.product_id));
       })();
     } else {
-      try { const saved = localStorage.getItem('nexa-wishlist'); if (saved) setWishlist(JSON.parse(saved) as number[]); } catch { setWishlist([]); }
+      try {
+        const saved = localStorage.getItem('nexa-wishlist');
+        if (saved) {
+          const parsed = JSON.parse(saved) as unknown;
+          if (Array.isArray(parsed)) setWishlist((parsed as unknown[]).filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry)));
+        }
+      } catch { setWishlist([]); }
     }
   }, [user]);
 
@@ -1252,7 +1273,6 @@ export default function App() {
     })();
   }, [cart, user]);
 
-  const loginAsAdminBypass = () => { localStorage.setItem('nexa-admin-bypass', '1'); setAdminBypass(true); setUser({ id: 'admin-bypass', name: 'Nexa Admin', email: 'admin@tech.com', role: 'admin' }); navigate('admin'); };
   const login = async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
@@ -1266,8 +1286,6 @@ export default function App() {
     navigate('store');
   };
   const logout = async () => {
-    localStorage.removeItem('nexa-admin-bypass');
-    setAdminBypass(false);
     await supabase.auth.signOut();
     setUser(null);
     navigate('store');
@@ -1333,8 +1351,8 @@ export default function App() {
   const selectedProduct = selectedProductId !== null ? products.find((p) => p.id === selectedProductId) || null : null;
 
   if (loading && view === 'store') return <div className="auth-shell"><div className="text-sm font-semibold text-slate-500">Loading NexaTech...</div></div>;
-  if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
-  if (view === 'admin') return (user?.role === 'admin' || adminBypass) ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} onToast={showToast} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onAdminBypass={loginAsAdminBypass} onBack={() => navigate('store')} />;
+  if (view === 'login' || view === 'signup') return <AuthPage mode={view} onMode={setView} onLogin={login} onSignup={signup} onBack={() => navigate('store')} />;
+  if (view === 'admin') return user?.role === 'admin' ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} onToast={showToast} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onBack={() => navigate('store')} />;
   if (view === 'checkout' && user && cart.length) {
     const checkoutSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const promo = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode] : undefined;
