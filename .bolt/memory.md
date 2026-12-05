@@ -34,20 +34,22 @@
 - Order placement: generates unique order ID (e.g. #ORD-2026-8492), deducts product stock in the database, clears cart UI and saved cart; orders persist per user
 - Demo-speed lifecycle auto-advances statuses over a few minutes; admin manual status changes save to DB immediately and reflect in customer's My Orders
 - Cancellation of Processing orders restores item stock
+- Cart & pricing integrity (hardened):
+  - Quantity clamped to [1, available stock] everywhere: "+"/"Buy Now" stop at stock limit, adding an in-cart product caps combined quantity, order placement re-normalizes quantities before send
+  - Promo codes validated strictly against predefined list (`SAVE10`, `WELCOME15`, `NEXA20`); codes normalized to uppercase consistently in cart and checkout
+  - Discount math clamped to 0–100% — no negative totals, no stacking
+  - Server-side `create_order` dedupes/merges duplicate line items per product, caps 100 units per line, caps total order value, and performs atomic stock checks (no oversell under concurrency); wider collision-resistant order-number space
 - Admin security (hardened, security audit complete):
-  - Product save/delete actions require verified admin session checked server-side (previously anonymous-callable — catalog takeover risk)
-  - Profile `role` column no longer writable by users; guard rejects role self-escalation
-  - Stale duplicate order-creation function removed; remaining order/review/admin RPCs locked to signed-in users; new trigger functions not directly callable
-  - Admin backdoor removed — admin dashboard requires real password-based sign-in verified server-side
+  - Product save/delete actions require verified admin session checked server-side; profile `role` not writable by users (no self-escalation)
+  - Stale duplicate order-creation function removed; order/review/admin RPCs locked to signed-in users; new trigger functions not directly callable; admin backdoor removed
 - Client-side validation for admin product form: positive price, whole-number stock ≥ 0, http/https image URLs; DB enforces same rules
-- Data hardening: saved carts/wishlists from browser storage validated before use; review comments capped at 1,000 chars; no raw-HTML injection points (React escaping verified)
+- Data hardening: saved carts/wishlists validated before use; review comments capped at 1,000 chars; no raw-HTML injection points
 - Credential hygiene: no secrets in client source; `.env` git-ignored; demo admin seed documented in README as sandbox-only
-- Build and typecheck pass; DB security advisor findings reduced from 18 to 13, remainder intentional (admin-gated RPCs, public review reads)
-- Old unused checkout modal code removed after replacement
+- Build and typecheck pass; DB security advisor findings reduced to 13, remainder intentional (admin-gated RPCs, public review reads)
 
 ## Open questions & assumptions
 
 - No real payment gateway integration intended; card fields validated client-side only
 - Order status advancement timing is a demo-speed approximation, not tied to real fulfillment
 - Low-stock threshold (≤5) is a hardcoded heuristic, not configurable
-- Fixes verified via inspection, build, and DB security scanner — admin login flow not yet clicked through end-to-end in the running app; needs manual confirmation with README credentials
+- Fixes verified via inspection, build, and DB security scanner — admin login flow and hardened cart/pricing paths not yet clicked through end-to-end in the running app; needs manual confirmation

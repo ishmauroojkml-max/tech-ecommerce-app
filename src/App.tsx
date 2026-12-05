@@ -44,8 +44,9 @@ const FREE_SHIPPING_THRESHOLD = 100;
 const SHIPPING_FEE = 9.99;
 
 function orderTotals(subtotal: number, promoDiscount: number) {
-  const discountAmount = subtotal * promoDiscount;
-  const afterDiscount = subtotal - discountAmount;
+  const safeDiscount = Math.min(Math.max(promoDiscount, 0), 1);
+  const discountAmount = subtotal * safeDiscount;
+  const afterDiscount = Math.max(subtotal - discountAmount, 0);
   const shipping = subtotal === 0 || afterDiscount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
   const tax = afterDiscount * TAX_RATE;
   return { discountAmount, shipping, tax, total: afterDiscount + shipping + tax };
@@ -1106,19 +1107,32 @@ export default function App() {
   }, []);
 
   const addToCart = (product: Product, quantity = 1) => {
-    if (product.stock !== undefined && product.stock <= 0) return;
+    const stockLimit = product.stock ?? Infinity;
+    if (stockLimit <= 0 || quantity < 1) return;
     setCart((items) => {
-      const found = items.find((item) => item.id === product.id);
-      return found ? items.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + quantity } : item) : [...items, { ...product, quantity }];
+      const existing = items.find((item) => item.id === product.id);
+      const currentQty = existing ? existing.quantity : 0;
+      const nextQty = Math.min(currentQty + quantity, stockLimit);
+      if (nextQty <= currentQty) return items;
+      return existing
+        ? items.map((item) => item.id === product.id ? { ...item, quantity: nextQty } : item)
+        : [...items, { ...product, quantity: nextQty }];
     });
     showToast(`${product.name} added to your cart`);
   };
   const changeCart = (id: number, amount: number) =>
-    setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + amount > 0 ? [{ ...item, quantity: item.quantity + amount }] : []) : [item]));
+    setCart((items) => items.flatMap((item) => {
+      if (item.id !== id) return [item];
+      const nextQty = item.quantity + amount;
+      const stockLimit = item.stock ?? Infinity;
+      if (nextQty < 1) return [];
+      return [{ ...item, quantity: Math.min(nextQty, stockLimit) }];
+    }));
 
   const buyNow = (product: Product, quantity = 1) => {
-    if (product.stock !== undefined && product.stock <= 0) return;
-    setCart([{ ...product, quantity }]);
+    const stockLimit = product.stock ?? Infinity;
+    if (stockLimit <= 0) return;
+    setCart([{ ...product, quantity: Math.min(Math.max(quantity, 1), stockLimit) }]);
     setPromoCode('');
     navigate('demo-pay');
   };
@@ -1312,7 +1326,10 @@ export default function App() {
 
   const completeOrder = async (items: CartItem[], shipping: ShippingDetails, payment: PaymentMethod): Promise<PlacedOrder> => {
     const { data, error } = await supabase.rpc('create_order', {
-      p_items: items.map((item) => ({ id: item.id, quantity: item.quantity })),
+      p_items: items.map((item) => ({
+        id: item.id,
+        quantity: Math.max(1, Math.min(Math.floor(item.quantity) || 1, item.stock ?? item.quantity)),
+      })),
       p_shipping_name: shipping.name,
       p_shipping_address: shipping.address,
       p_shipping_city: shipping.city,
@@ -1355,7 +1372,7 @@ export default function App() {
   if (view === 'admin') return user?.role === 'admin' ? <AdminPage products={products} orders={orders} onSaveProduct={saveProduct} onDeleteProduct={deleteProduct} onUpdateOrderStatus={adminUpdateOrderStatus} onLogout={logout} onStore={() => navigate('store')} onToast={showToast} /> : <AuthPage mode="login" onMode={setView} onLogin={login} onSignup={signup} onBack={() => navigate('store')} />;
   if (view === 'checkout' && user && cart.length) {
     const checkoutSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const promo = promoCode && PROMO_CODES[promoCode] ? PROMO_CODES[promoCode] : undefined;
+    const promo = promoCode ? PROMO_CODES[promoCode.trim().toUpperCase()] : undefined;
     const totals = orderTotals(checkoutSubtotal, promo?.discount ?? 0);
     return <div className="min-h-screen bg-[#f8f9fc] text-slate-900"><Header user={user} cartCount={cart.reduce((s, i) => s + i.quantity, 0)} wishlistCount={wishlist.length} search={search} setSearch={setSearch} onView={navigate} onCart={() => setCartOpen(true)} onWishlist={() => setWishlistOpen(true)} /><CheckoutPage items={cart} total={totals.total} promoLabel={promo ? `${Math.round(promo.discount * 100)}% off (${promoCode})` : ''} onComplete={(shipping, payment) => completeOrder(cart, shipping, payment)} onBack={() => navigate('store')} /></div>;
   }
