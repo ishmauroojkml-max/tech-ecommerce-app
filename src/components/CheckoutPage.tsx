@@ -3,6 +3,8 @@ import { ArrowLeft, Banknote, Check, CreditCard, Lock, MapPin, Package, ShieldCh
 import type { CartItem, Order } from '@/types';
 import { currency, formatDate } from '@/lib/utils';
 
+import { friendlyError } from '@/lib/utils';
+
 export type ShippingDetails = {
   name: string;
   address: string;
@@ -80,7 +82,7 @@ export default function CheckoutPage({ items, total, promoLabel, onComplete, onB
       const result = await onComplete(shipping, payment);
       setPlaced(result);
     } catch (err) {
-      setStepError(err instanceof Error ? err.message : 'We could not place your order.');
+      setStepError(friendlyError(err, 'We could not place your order. Please try again.'));
     } finally {
       setPlacing(false);
     }

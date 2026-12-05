@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { fromOrderRow, fromProductRow, type CartItem, type CartItemRow, type Order, type OrderRow, type Product, type ProductRow, type Review, type User, type View } from '@/types';
 import DemoPaymentForm from '@/components/DemoPaymentForm';
 import CheckoutPage, { OrderReceipt, type PaymentMethod, type PlacedOrder, type ShippingDetails } from '@/components/CheckoutPage';
-import { categories, currency, formatDate, isValidEmail, isValidHttpUrl, toNonNegativeInteger, toPositiveNumber } from '@/lib/utils';
+import { categories, currency, formatDate, friendlyError, isValidEmail, isValidHttpUrl, toNonNegativeInteger, toPositiveNumber } from '@/lib/utils';
 import {
   ArrowLeft,
   ArrowRight,
@@ -240,8 +240,7 @@ function AuthPage({ mode, onMode, onLogin, onSignup, onBack }: {
         await onSignup(name.trim(), normalizedEmail, password);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'We could not complete that request.';
-      setError(message);
+      setError(friendlyError(err, 'We could not complete that request. Please try again.'));
     } finally { setSubmitting(false); }
   };
 
@@ -412,8 +411,7 @@ function ProductDetail({ product, user, inWishlist, onToggleWishlist, onAdd, onB
       await loadReviews();
       window.setTimeout(() => setReviewSuccess(false), 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not submit review.';
-      setReviewError(message);
+      setReviewError(friendlyError(err, 'Could not submit your review. Please try again.'));
     } finally { setSubmitting(false); }
   };
 
@@ -570,7 +568,7 @@ function OrdersPage({ orders, onCancel, onBack }: { orders: Order[]; onCancel: (
     try {
       await onCancel(order);
     } catch (err) {
-      setCancelError(err instanceof Error ? err.message : 'Could not cancel this order.');
+      setCancelError(friendlyError(err, 'Could not cancel this order. Please try again.'));
     } finally {
       setCancelling(null);
     }
@@ -706,7 +704,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
       await onUpdateOrderStatus(orderId, status);
       onToast(`Order marked as ${status}`, 'success');
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : 'Could not update the order status.');
+      setStatusError(friendlyError(err, 'Could not update the order status. Please try again.'));
     } finally {
       setStatusUpdating(null);
     }
@@ -717,7 +715,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
       await onDeleteProduct(product.id);
       onToast(`${product.name} removed from catalog`, 'success');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not delete this product.', 'error');
+      onToast(friendlyError(err, 'Could not delete this product. Please try again.'), 'error');
     }
   };
 
@@ -745,9 +743,7 @@ function AdminPage({ products, orders, onSaveProduct, onDeleteProduct, onUpdateO
       setError('');
       onToast(editing ? `${next.name} updated` : `${next.name} added to catalog`, 'success');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not save this product.';
-      console.error('[AdminPage] saveProduct failed:', err);
-      setError(message);
+      setError(friendlyError(err, 'Could not save this product. Please check the details and try again.'));
     }
   };
   return (
@@ -1088,7 +1084,11 @@ export default function App() {
 
   useEffect(() => {
     if (user && user.role !== 'admin') return; // signed-in customers persist to Supabase, not localStorage
-    localStorage.setItem('nexa-cart', JSON.stringify(cart));
+    try {
+      localStorage.setItem('nexa-cart', JSON.stringify(cart));
+    } catch {
+      // Storage may be full or blocked (private mode); cart still works in memory.
+    }
   }, [cart, user]);
 
   const navigate = (next: View) => {
@@ -1145,7 +1145,11 @@ export default function App() {
       if (has) void supabase.from('wishlist_items').delete().eq('product_id', product.id);
       else void supabase.from('wishlist_items').insert({ product_id: product.id }).then(({ error }) => { if (error) console.error('[wishlist] insert error:', error.message); });
     } else {
-      localStorage.setItem('nexa-wishlist', JSON.stringify(next));
+      try {
+        localStorage.setItem('nexa-wishlist', JSON.stringify(next));
+      } catch {
+        // Storage unavailable; wishlist still works in memory.
+      }
     }
     showToast(has ? `${product.name} removed from wishlist` : `${product.name} saved to wishlist`);
   };
