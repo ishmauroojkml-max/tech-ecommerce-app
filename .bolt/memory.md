@@ -4,8 +4,9 @@
 
 - E-commerce store built with Vite + React, Tailwind CSS, Lucide React icons
 - Full end-to-end shopping flow: catalog → cart → multi-step checkout → order confirmation → order history ("My Orders")
-- Audience: shoppers/end-users; payments are simulated demo only (no real charges), clearly labeled as such
+- Audience: shoppers/end-users; payments are simulated demo only (no real charges), clearly labeled as sandbox
 - Admin Dashboard is data-driven and CRUD-complete: product create/edit/delete, stock updates, live KPIs, and order management — all persisted in the database
+- Admin login documented in README as sandbox-only demo credentials (`admin@tech.com`)
 
 ## Brand personality & voice
 
@@ -33,12 +34,20 @@
 - Order placement: generates unique order ID (e.g. #ORD-2026-8492), deducts product stock in the database, clears cart UI and saved cart; orders persist per user
 - Demo-speed lifecycle auto-advances statuses over a few minutes; admin manual status changes save to DB immediately and reflect in customer's My Orders
 - Cancellation of Processing orders restores item stock
+- Admin security (hardened, security audit complete):
+  - Product save/delete actions require verified admin session checked server-side (previously anonymous-callable — catalog takeover risk)
+  - Profile `role` column no longer writable by users; guard rejects role self-escalation
+  - Stale duplicate order-creation function removed; remaining order/review/admin RPCs locked to signed-in users; new trigger functions not directly callable
+  - Admin backdoor removed — admin dashboard requires real password-based sign-in verified server-side
+- Client-side validation for admin product form: positive price, whole-number stock ≥ 0, http/https image URLs; DB enforces same rules
+- Data hardening: saved carts/wishlists from browser storage validated before use; review comments capped at 1,000 chars; no raw-HTML injection points (React escaping verified)
+- Credential hygiene: no secrets in client source; `.env` git-ignored; demo admin seed documented in README as sandbox-only
+- Build and typecheck pass; DB security advisor findings reduced from 18 to 13, remainder intentional (admin-gated RPCs, public review reads)
 - Old unused checkout modal code removed after replacement
-- Admin security: server-side role check gates the admin order list and status updates (admin-only)
-- All admin mutations (products, stock, statuses) persist in the database so nothing resets on refresh
 
 ## Open questions & assumptions
 
 - No real payment gateway integration intended; card fields validated client-side only
 - Order status advancement timing is a demo-speed approximation, not tied to real fulfillment
 - Low-stock threshold (≤5) is a hardcoded heuristic, not configurable
+- Fixes verified via inspection, build, and DB security scanner — admin login flow not yet clicked through end-to-end in the running app; needs manual confirmation with README credentials

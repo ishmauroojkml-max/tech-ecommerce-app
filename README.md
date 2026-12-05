@@ -85,6 +85,14 @@ NexaTech is a modern, production-quality e-commerce storefront with a complete a
 
 Supabase database credentials and Stripe keys are pre-configured in the project environment. No manual `.env` setup is required for the demo to run.
 
+### Demo Credentials (Sandbox Only)
+
+This is a sandbox demo. No real payments are processed and no real user data is stored.
+
+> **Admin demo login:** `admin@tech.com` / `NexaAdmin#2026!`
+>
+> These credentials exist only for the hosted demo sandbox. In a production deployment, admin accounts would be provisioned through a private, server-side flow — never seeded in a public migration or shared in a README.
+
 ## Live Demo
 
 A live demo of the application is available here:
